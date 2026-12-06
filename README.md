@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: System 6 / 68000](https://img.shields.io/badge/platform-System%206%20%2F%2068000-lightgrey.svg)
-![Version 1.0](https://img.shields.io/badge/version-1.0-brightgreen.svg)
+![Version 1.2](https://img.shields.io/badge/version-1.2-brightgreen.svg)
 
 MoofTCP is a drop-in replacement for Apple's MacTCP. Programs written for MacTCP run on it unchanged, but
 underneath it is a fresh TCP/IP stack written from scratch in portable C, with its own control panel, installer
@@ -49,7 +49,7 @@ BlueSCSI it is hungry for memory and awkward to set up. MoofTCP aims, in this or
 
 ## Quick start
 
-1. Download `MoofTCP-1.0.dsk`, `MoofTCP-1.0.hqx` or `MoofTCP-1.0.sit` from the
+1. Download `MoofTCP-1.2.dsk`, `MoofTCP-1.2.hqx` or `MoofTCP-1.2.sit` from the
    [Releases](../../releases) page and get it onto your Mac (a BlueSCSI shared folder works well).
 2. Open **MoofTCP Installer**, leave **Lite version (no DHCP)** unticked, and click **Install**.
 3. Restart the Mac.
@@ -83,22 +83,22 @@ StuffIt Lite 3.6 is tested as working for expanding the `.hqx` packages.
 | TurboGopher             | Works in the emulator        |
 | Eudora                  | Starts; mail was not tried   |
 
-**1.1rc1:** MoofTCP 1.1 ran on the real Mac Classic with the MoofPort driver (two sessions of 10 blocks) and with
-the DaynaPORT driver (2 blocks), using the telnet-style echo and terminal tests, TCP send and receive, and
-AppleShare alongside. In Snow: the installer (install, switch to MacTCP and back, unattended), MultiFinder runs
-with two applications (full and Lite), ApiProbe against MacTCP's recorded answers, and the resident-memory check.
-The programs in the table above were not re-run with 1.1.
+**1.2:** the speed-ups ran on the real Mac Classic (as the release candidate 1.1rc1) with the MoofPort driver (two
+sessions of 10 blocks) and with the DaynaPORT driver (2 blocks), using the telnet-style echo and terminal tests, TCP
+send and receive, and AppleShare alongside. The netmask slider and More DNS were tested in Snow only. In Snow: the
+installer (install, switch to MacTCP and back, unattended), MultiFinder runs with two applications (full and Lite),
+ApiProbe against MacTCP's recorded answers, the control panel, a lookup through a More DNS server, and the
+resident-memory check. The programs in the table above were not re-run after 1.0.
 
 Have a program that doesn't work? Please open an issue (see below).
 
 ## Memory
 
-|                                                                                                    | MoofTCP       | MoofTCP Lite  |
-| -------------------------------------------------------------------------------------------------- | ------------- | ------------- |
-| Driver code, 1.1rc1                                                                                | 93,746 bytes  | 88,879 bytes  |
-| Driver code, 1.0                                                                                   | 95,623 bytes  | 90,722 bytes  |
-| Resident over the no-network baseline after network use, 1.1rc1 (emulator; MacTCP: 195,046 bytes) | 171,816 bytes | 166,852 bytes |
-| Free system heap after first open, 1.0 (real Mac Classic, single Finder, full build)               | about 30.7 KB | n/a           |
+|                                                                                      | MoofTCP       | MoofTCP Lite  |
+| ------------------------------------------------------------------------------------ | ------------- | ------------- |
+| Driver code                                                                          | 95,008 bytes  | 90,175 bytes  |
+| Resident over the no-network baseline after network use (emulator; MacTCP: 195,046)  | 173,284 bytes | 168,356 bytes |
+| Free system heap after first open, 1.0 (real Mac Classic, single Finder, full build) | about 30.7 KB | n/a           |
 
 MultiFinder grows the system heap on demand, so free memory varies more there.
 
@@ -125,7 +125,7 @@ AppleShare volumes set to open at start-up can fail to mount. At start-up AppleS
 AppleTalk multicast lookups (4 tries in about 2 seconds, no retry), and on Wi-Fi these are lost far more often than
 normal traffic. Measured on the test setup: with the server's Wi-Fi power saving on, about 1 in 7 to 1 in 3 boots
 failed; with it off, 0 of 15 at night but up to 1 in 3 at busy times of day. The stock MacTCP + DaynaPORT driver
-fails the same way, and in an interleaved test MacTCP + MoofPort failed 4 of 10 boots and MoofTCP 1.1 + MoofPort 1
+fails the same way, and in an interleaved test MacTCP + MoofPort failed 4 of 10 boots and MoofTCP 1.1rc1 + MoofPort 1
 of 10. It is not caused by MoofTCP or MoofPort. Workaround: open the volume from the Chooser; to make it rarer,
 reduce multicast loss (a wired connection for the server, the server's Wi-Fi power saving off).
 
@@ -137,7 +137,7 @@ automatically.
 ```sh
 scripts/build-mac.sh MoofTCP              # the MoofTCP file -> build-mac/moof/
 MT_LITE=1 scripts/build-mac.sh MoofTCP    # MoofTCP Lite -> build-mac-lite/
-scripts/release.sh --force 1.0            # one installer with both -> dist/MoofTCP-1.0.{dsk,hqx,sit}
+scripts/release.sh --force 1.2            # one installer with both -> dist/MoofTCP-1.2.{dsk,hqx,sit}
 ```
 
 `release.sh` also needs hfsutils, macutils, unar, gcc and Python 3.

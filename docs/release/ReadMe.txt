@@ -1,5 +1,5 @@
-MoofTCP 1.1rc1
-==============
+MoofTCP 1.2
+===========
 
 MoofTCP is a replacement for MacTCP. Programs that use MacTCP
 should work with it unchanged. It keeps its settings in its own
@@ -7,31 +7,40 @@ file and does not need MacTCP's.
 
 It was developed in an emulator of a Mac Classic with 4 MB.
 MoofTCP 1.0 was tested on a real Mac Classic (System 6.0.8,
-4 MB, a BlueSCSI with DaynaPORT). MoofTCP 1.1 was tested on the
-same Mac with the MoofPort driver and with the DaynaPORT
-driver. Other Macs and adapters were not tried. Please report
-problems.
+4 MB, a BlueSCSI with DaynaPORT). The speed-ups in 1.2 were
+tested on the same Mac (as the release candidate 1.1rc1) with
+the MoofPort driver and with the DaynaPORT driver. The netmask
+slider and More DNS were tested in the emulator only. Other
+Macs and adapters were not tried. Please report problems.
 
 Tested with MoofTCP 1.0 in the emulator: Flynn, Wikipedia
 Reader, MacTCP Watcher, NCSA Telnet, Fetch and TurboGopher
 (they connect and work). Eudora starts; its mail was not tried.
-For 1.1 the emulator tests were the Installer, MultiFinder with
-two programs, a MacTCP call-by-call comparison (ApiProbe) and
-the memory check; the programs above were not tried again.
+For 1.2 the emulator tests were the Installer, MultiFinder with
+two programs, a MacTCP call-by-call comparison (ApiProbe), the
+memory check, the control panel and a name lookup through a
+More DNS server; the programs above were not tried again.
 
 
-NEW IN 1.1
+NEW IN 1.2
 
-This is a release candidate (1.1rc1).
+More DNS: names in a domain you choose (a work or home network,
+say) can go to their own DNS server, with a fallback when a
+server does not answer. See MORE DNS below.
 
-MoofTCP 1.1 is faster than 1.0. Measured on a real Mac Classic
-with a BlueSCSI v2 Wi-Fi (medians, timed on the PC): MoofTCP 1.1
-with the MoofPort 1.1 driver, against 1.0's behaviour (the
+A slider under the subnet mask in the control panel sets the
+mask by its prefix length (/8 to /30); typing a mask still
+works.
+
+MoofTCP 1.2 is faster than 1.0. Measured on a real Mac Classic
+with a BlueSCSI v2 Wi-Fi (medians, timed on the PC) with the
+release candidate 1.1rc1, which has the same speed-ups as 1.2,
+and the MoofPort 1.1 driver, against 1.0's behaviour (the
 MoofTCP 1.0 engine, with MoofPort at 1.0's settings). The gains
-come from both together: MoofTCP 1.1's shorter path and
-MoofPort's "steadyack" timing, which MoofTCP 1.1 switches on.
+come from both together: MoofTCP's shorter path and MoofPort's
+"steadyack" timing, which MoofTCP switches on.
 
-                          1.0           1.1
+                          1.0           1.1rc1
   Echo round trip         53.6 ms       41.4 ms
   Terminal burst,         153.6 ms      124.6 ms
     2,000 bytes
@@ -46,15 +55,15 @@ network was noisy that day, and the figures vary with the
 network.
 
 With the DaynaPORT driver the gain is small, because MoofTCP
-leaves that driver as it is: echo about 54.9 ms with 1.1
+leaves that driver as it is: echo about 54.9 ms with 1.1rc1
 against 57.6 ms with 1.0 (an earlier session with different
 Wi-Fi settings, so not a clean comparison).
 
-MoofTCP 1.1 still uses less system memory than MacTCP. Update
-from 1.0 by running the 1.1 Installer and clicking Install; your
-settings stay.
+MoofTCP 1.2 still uses less system memory than MacTCP. Update
+from 1.0 or 1.1rc1 by running the 1.2 Installer and clicking
+Install; your settings stay.
 
-To go back to 1.0: click Remove in the 1.1rc1 Installer first,
+To go back to 1.0: click Remove in the 1.2 Installer first,
 then Install in the 1.0 Installer, and restart. (The 1.0
 Installer does not replace a newer MoofTCP.) Your settings stay.
 

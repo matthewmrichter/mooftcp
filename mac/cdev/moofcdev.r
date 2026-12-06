@@ -59,7 +59,7 @@ resource 'DITL' (-4064) {
         {176, 95, 192, 316}, StaticText { disabled, "" };
         {192, 95, 224, 316}, StaticText { disabled, "" };
         {0, 0, 0, 0}, StaticText { disabled, "" };
-        {232, 250, 248, 320}, StaticText { disabled, "v1.1rc1" };
+        {232, 250, 248, 320}, StaticText { disabled, "v1.2" };
         {228, 170, 248, 235}, Button { enabled, "Save" };
         {155, 93, 173, 222}, CheckBox { enabled, "Diagnostic log" };
 #ifdef MT_NO_DHCP
@@ -173,31 +173,31 @@ resource 'BNDL' (-4064) {
 /* The owner (signature) resource of creator 'ztcp': a version string, as is customary. */
 #ifdef MT_NO_DHCP
 data 'ztcp' (0) {
-    $"13" "MoofTCP Lite 1.1rc1"
+    $"10" "MoofTCP Lite 1.2"
 };
 #else
 data 'ztcp' (0) {
-    $"0E" "MoofTCP 1.1rc1"
+    $"0B" "MoofTCP 1.2"
 };
 #endif
 
 #include "icons.r"
 
 /* Short string = the release version in both variants (scripts/relvers.py); the long strings name
- * the variant: "MoofTCP Lite 1.1rc1 ..." in Lite (Get Info shows them). */
+ * the variant: "MoofTCP Lite 1.2 ..." in Lite (Get Info shows them). */
 #ifdef MT_NO_DHCP
 #define MT_NAME "MoofTCP Lite"
 #else
 #define MT_NAME "MoofTCP"
 #endif
 resource 'vers' (1) {
-    0x01, 0x10, beta, 0x01, verUS,
-    "1.1rc1",
-    MT_NAME " 1.1rc1 (release candidate)"
+    0x01, 0x20, release, 0x00, verUS,
+    "1.2",
+    MT_NAME " 1.2"
 };
 
 resource 'vers' (2) {
-    0x01, 0x10, beta, 0x01, verUS,
-    "1.1rc1",
-    MT_NAME " 1.1rc1"
+    0x01, 0x20, release, 0x00, verUS,
+    "1.2",
+    MT_NAME " 1.2"
 };
