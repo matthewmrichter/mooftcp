@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Netmask slider.** The control panel has a slider under the subnet mask, from /8 to /30, with a
+  "Prefix /24" readout. Dragging it fills in the mask; typing a mask (or only an IP address, for its
+  class mask) moves it.
+- **More DNS (name servers by domain).** A "More DNS..." button in the control panel opens a table of up
+  to three domain and server pairs, like MacTCP's "Domain Name Server Information". A name that ends in
+  one of the domains is looked up with that row's server (the longest matching domain first; "." means
+  every name), and other names with the panel's DNS server. When a server does not answer, the two
+  retries go to the next matching server, then to the panel's DNS server. Reverse lookups work the same
+  way (for example `168.192.in-addr.arpa`). DHCP still fills in only the panel's DNS server and domain.
+- The rows are stored behind the existing settings in `MoofTCP Prefs`, so MoofTCP 1.0 and 1.1 still read
+  the file (they ignore the rows, and their control panel keeps them when it saves).
+
+### Changed
+
+- The control panel's log box is now "Diagnostic log", beside the new button, and the "Changes take
+  effect after you restart." note appears in the check line when nothing needs fixing.
+
 ## 1.1rc1 (release candidate, 2026-11-13)
 
 A faster MoofTCP. The programs, settings file and installer work as in 1.0.

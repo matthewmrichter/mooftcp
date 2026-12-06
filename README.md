@@ -28,6 +28,8 @@ BlueSCSI it is hungry for memory and awkward to set up. MoofTCP aims, in this or
 - **Drop-in compatible.** Implements the MacTCP `.IPP` driver interface (TCP, UDP, ICMP echo) and the `dnrp`
   name resolver. Your existing MacTCP programs just work.
 - **DHCP or a fixed address.** Pick either in the control panel. Don't need to manage static IP anymore.
+- **Name servers by domain.** Like MacTCP's "Domain Name Server Information": send names in a domain (a work
+  or home-lab domain, say) to their own DNS server, with backups. A netmask slider sits under the mask.
 - **MoofTCP Lite.** A build without DHCP that saves about 5 KB of system memory, for tight machines. One
   installer holds both; a checkbox picks which one.
 - **A friendly installer.** It moves MacTCP's files aside, installs MoofTCP, and its Remove button puts

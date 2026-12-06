@@ -23,6 +23,12 @@
  *  - Domain: up to 63 characters of letters, digits, '-', '.', '_'; no leading or trailing dot, no
  *    "..", (the resolver appends it to names). Empty is fine.
  *  - Strings must be NUL-terminated inside their buffer, else the field is invalid.
+ *  - DNS rows (1.2): a row with both texts empty is unused. Otherwise its domain must be "." (every
+ *    name) or a domain as above (CFE_E_RDOM), and its server a dotted quad (CFE_E_RSRV) that is not
+ *    0.x, 127/8 or >= 224.0.0.0 (CFE_E_ADDR_RESERVED). Rows count like the DNS field for the "IP
+ *    empty" rule. cfe_encode writes the used rows (in order, "." as typed) as the MCFG DNS rows and
+ *    keeps the unknown bytes behind them; cfe_decode shows the stored rows ("" as "."), blanking a
+ *    row the validator would refuse.
  *  - cfe_encode refuses (returns 0) on any fatal validation result. It keeps the raw mode word,
  *    the flags byte's other bits and unknown tail bytes of the prior resource (R3); bit 0 (the
  *    diagnostic log) comes from f->log (Task 11b). A prior that is not a usable v1 resource
@@ -55,12 +61,19 @@
 #define CFE_HAS_DHCP 1
 #endif
 
-/* log: the "Keep a diagnostic log" checkbox = prefs flags bit 0 (MT_CFG_FLAG_LOG), 0 or 1 (Task 11b). */
+/* log: the "Diagnostic log" checkbox = prefs flags bit 0 (MT_CFG_FLAG_LOG), 0 or 1 (Task 11b). */
 /* dhcp: the "Get the address by DHCP" checkbox = MCFG mode word 1 (Plan 4); always 0 in Lite. */
-typedef struct { char ip[16], mask[16], gw[16], dns[16], domain[64]; uint8_t log, dhcp; } CfeFields;
+/* rdom/rsrv: the "More DNS" rows (1.2): domain and server of MacTCP-style name servers by domain
+ * (MCFG DNS rows, mt_cfg.h). A row with both texts empty is unused. */
+#define CFE_ROWS MT_DNS_ROUTES
+typedef struct { char ip[16], mask[16], gw[16], dns[16], domain[64]; uint8_t log, dhcp;
+                 char rdom[CFE_ROWS][64], rsrv[CFE_ROWS][16]; } CfeFields;
 
-/* field ids (CfeError.field) */
+/* field ids (CfeError.field); row i (0-based) has CFE_F_RDOM(i) and CFE_F_RSRV(i) */
 enum { CFE_F_NONE = 0, CFE_F_IP, CFE_F_MASK, CFE_F_GW, CFE_F_DNS, CFE_F_DOMAIN };
+#define CFE_F_RDOM(i) (6 + 2 * (i))
+#define CFE_F_RSRV(i) (7 + 2 * (i))
+static inline int cfe_field_row(int field) { return field >= 6 ? (field - 6) / 2 : -1; }
 
 /* result codes: 0 = ok, 1..99 fatal (cannot save), 100.. warnings (may save) */
 enum {
@@ -73,6 +86,8 @@ enum {
     CFE_E_ADDR_RESERVED,     /* 0.x, 127/8, >= 224.0.0.0, or a subnet's network/broadcast gateway */
     CFE_E_HOSTBITS,          /* our address has host bits all 0 or all 1 */
     CFE_E_GW_SELF,           /* gateway equals our address */
+    CFE_E_RDOM,              /* a DNS row's domain is missing or not a domain (nor ".") */
+    CFE_E_RSRV,              /* a DNS row's server is missing or not a dotted quad */
     CFE_E_GW_OFFNET = 100    /* warning: gateway not on our subnet */
 };
 
@@ -87,6 +102,8 @@ void cfe_format_ip(mt_ip4 a, char out[16]);        /* "a.b.c.d" */
  * on 0). CFE_E_GW_OFFNET is non-fatal: use cfe_is_fatal. If both a fatal error and the warning
  * apply, the fatal one is reported. */
 int cfe_validate(const CfeFields *f, CfeError *err);
+/* The More DNS rows alone (the dialog's OK): 0 or the first row's CFE_E_* code, as cfe_validate. */
+int cfe_validate_rows(const CfeFields *f, CfeError *err);
 static inline int cfe_is_fatal(int rc) { return rc != CFE_OK && rc != CFE_E_GW_OFFNET; }
 
 /* Encode f as an MCFG resource into out (cap bytes). Returns the length, or 0 on a fatal

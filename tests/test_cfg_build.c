@@ -88,7 +88,7 @@ static void parse_trailing_unknown_fields_ignored(void) {
     const uint8_t *t;
     static const uint8_t tail[] = { 0xDE, 0xAD, 0xBE, 0xEF, 7 };
     fill(&a, "q.r");
-    n = mt_cfg_build_keep(&a, 0x0001, 0x81, tail, sizeof tail, buf, sizeof buf);
+    n = mt_cfg_build_keep(&a, 0x0001, 0x81, NULL, 0, 0, tail, sizeof tail, buf, sizeof buf);
     T_EQ(n, 22 + 3 + sizeof tail);
     T_EQ(mt_cfg_parse_flags(buf, n, &b, &mode, &flags), 0);
     T_EQ(b.addr, a.addr); T_CHECK(strcmp(b.domain, "q.r") == 0);
@@ -232,7 +232,7 @@ static void rewrite_preserves_unknowns(void) {
     T_EQ(mode, MT_CFG_MODE_MANUAL);                     /* folded for the driver */
     c.addr = 0x0A000003u;
     t = mt_cfg_tail(old, sizeof old, &tl);
-    n = mt_cfg_build_keep(&c, mt_cfg_raw_mode(old, sizeof old), flags, t, tl, buf, sizeof buf);
+    n = mt_cfg_build_keep(&c, mt_cfg_raw_mode(old, sizeof old), flags, NULL, 0, 0, t, tl, buf, sizeof buf);
     T_EQ(n, sizeof old);
     T_MEMEQ(buf, old, 4);
     T_MEMEQ(buf + 8, old + 8, sizeof old - 8);
@@ -240,6 +240,77 @@ static void rewrite_preserves_unknowns(void) {
     T_EQ(mt_cfg_raw_mode(NULL, 0), 0);
 }
 
+
+/* 1.2: the DNS rows behind the flags byte. */
+static mt_dns_route mkrow(mt_ip4 a, const char *d) {
+    mt_dns_route r;
+    memset(&r, 0, sizeof r);
+    r.server = a;
+    strcpy(r.domain, d);
+    return r;
+}
+
+static void rows_round_trip(void) {
+    uint8_t buf[512], flags, mode;
+    mt_ifconfig a, b;
+    mt_dns_route in[3], out[3];
+    static const uint8_t tail[] = { 0xDE, 0xAD };
+    uint32_t n, tl, e;
+    const uint8_t *t;
+    fill(&a, "lan");
+    in[0] = mkrow(0x0A010101u, "corp.example.com");
+    in[1] = mkrow(0x0A020202u, ".");
+    in[2] = mkrow(0x0A030303u, "");
+    n = mt_cfg_build_keep(&a, 1, 1, in, 3, 0, tail, sizeof tail, buf, sizeof buf);
+    T_EQ(n, 22 + 3 + 1 + (5 + 16) + (5 + 1) + (5 + 0) + sizeof tail);
+    T_EQ(mt_cfg_parse_flags(buf, n, &b, &mode, &flags), 0);      /* a 1.1 reader: unchanged fields */
+    T_EQ(b.addr, a.addr); T_EQ(flags, 1); T_EQ(mode, 1);
+    T_EQ(mt_cfg_parse_rows(buf, n, out, &e), 3);
+    T_EQ(out[0].server, 0x0A010101u); T_CHECK(strcmp(out[0].domain, "corp.example.com") == 0);
+    T_CHECK(strcmp(out[1].domain, ".") == 0);
+    T_EQ(out[2].domain[0], 0);
+    T_EQ(e, n - sizeof tail);
+    t = mt_cfg_tail(buf, n, &tl);                      /* the tail is what follows the rows */
+    T_EQ(tl, sizeof tail); T_MEMEQ(t, tail, sizeof tail);
+    /* every truncation: rows all or nothing, never a crash */
+    { uint32_t k; for (k = 0; k <= n - sizeof tail; k++) {
+        int c = mt_cfg_parse_rows(buf, k, out, &e);
+        T_EQ(c, k < n - sizeof tail ? 0 : 3);
+    } }
+    T_EQ(mt_cfg_build_keep(&a, 1, 1, in, 4, 0, NULL, 0, buf, sizeof buf), 0);   /* too many rows */
+    T_EQ(mt_cfg_build_keep(&a, 1, 1, in, 3, 0, NULL, 0, buf, 30), 0);          /* cap */
+    T_EQ(mt_cfg_parse_rows(NULL, 0, out, &e), 0); T_EQ(e, 0);
+}
+
+static void rows_old_writer_keeps_them(void) {
+    /* a 1.1 control panel rewrites the file keeping its unknown tail: the rows survive */
+    uint8_t buf[512], buf2[512], flags, mode;
+    mt_ifconfig a, b;
+    mt_dns_route in[1], out[3];
+    uint32_t n, n2, tl, fo;
+    fill(&a, "lan");
+    in[0] = mkrow(0x0A010101u, "corp");
+    n = mt_cfg_build_keep(&a, 0, 0, in, 1, 0, NULL, 0, buf, sizeof buf);
+    /* what 1.1's mt_cfg_tail returned: every byte behind the flags byte */
+    fo = mt_cfg_flags_off(buf, n);
+    tl = n - (fo + 1u);
+    T_EQ(mt_cfg_parse_flags(buf, n, &b, &mode, &flags), 0);
+    b.addr = 0xC0A80108u;
+    n2 = mt_cfg_build_keep(&b, 0, flags, NULL, 0, 0, NULL, 0, buf2, sizeof buf2);   /* 1.1's layout: */
+    memcpy(buf2 + n2, buf + fo + 1, tl);               /* the tail right behind the flags byte */
+    n2 += tl;
+    T_EQ(n2, n);
+    T_EQ(mt_cfg_parse_rows(buf2, n2, out, NULL), 1);
+    T_EQ(out[0].server, 0x0A010101u);
+    /* a malformed block (count 4, or a row cut off) is unknown bytes, kept and not read */
+    buf[fo + 1] = 4;
+    T_EQ(mt_cfg_parse_rows(buf, n, out, NULL), 0);
+    { const uint8_t *t = mt_cfg_tail(buf, n, &tl); T_EQ(tl, n - (fo + 1u)); T_CHECK(t == buf + fo + 1); }
+    buf[fo + 1] = 1;
+    T_EQ(mt_cfg_parse_rows(buf, n - 1, out, NULL), 0);
+}
+
 T_MAIN(build_parse_round_trip, parse_truncated_at_every_length, parse_foreign_version_is_unconfigured,
        parse_trailing_unknown_fields_ignored, parse_flags_byte, build_cap_too_small, addr_boundaries,
-       mask_rulings, rewrite_preserves_unknowns, host_bits_rule)
+       mask_rulings, rewrite_preserves_unknowns, host_bits_rule, rows_round_trip,
+       rows_old_writer_keeps_them)

@@ -14,7 +14,13 @@
  *       20   1+n  domain, Pascal string (n <= 63; a longer one is ignored)
  *     21+n     1  flags (optional): bit 0 = diagnostic log on (mt_log_enable at boot); other bits
  *                  reserved, kept by writers
- *     22+n   ...  unknown trailing bytes: ignored by the loader, kept by writers (mt_cfg_tail)
+ *     22+n     1  DNS row count r (optional, 1.2; 0..MT_DNS_ROUTES): MacTCP-style name servers by
+ *                  domain (mt_dns_set_routes); the fields above are the default row
+ *     23+n   ...  r rows: server (4), domain (Pascal string, <= 63; "" or "." = every name)
+ *      ...   ...  unknown trailing bytes: ignored by the loader, kept by writers (mt_cfg_tail)
+ * A count above MT_DNS_ROUTES or a row cut off makes the whole block unknown bytes (no rows); a row
+ * the resolver would refuse (mt_dns_set_routes) is read and then skipped by it. Readers before 1.2
+ * ignore the block, and their writers keep it (it is their unknown tail).
  *
  * Loader rulings (Task 6): an address that is 0.x.x.x, 127/8 or >= 224.0.0.0, host bits all 0 or all 1 (mask shorter than /31),
  * or a mask that is not one run of 1 bits, makes the resource unconfigured (address 0), everything else is kept. *
@@ -125,33 +131,93 @@ static inline int mt_cfg_parse(const uint8_t *p, uint32_t n, mt_ifconfig *c, uin
     return mt_cfg_parse_flags(p, n, c, mode, NULL);
 }
 
+/* The DNS rows behind the flags byte: fills r (room for MT_DNS_ROUTES; may be NULL) and returns
+ * the row count, 0 when there is no block or it is malformed. *end (may be NULL) = the offset of
+ * the bytes behind the block (behind the flags byte when there is no well-formed block; 0 when
+ * there is no flags byte). */
+/* Length of the well-formed DNS row block at b (n bytes available), 0 if there is none. */
+static inline uint32_t mt_cfg_rows_len(const uint8_t *b, uint32_t n) {
+    uint32_t o = 1, k, i;
+    if (!n || b[0] > MT_DNS_ROUTES) return 0;
+    for (i = 0; i < b[0]; i++) {
+        if (o + 5u > n) return 0;
+        k = b[o + 4u];
+        if (k > 63u || o + 5u + k > n) return 0;
+        o += 5u + k;
+    }
+    return o;
+}
+static inline int mt_cfg_parse_rows(const uint8_t *p, uint32_t n, mt_dns_route *r, uint32_t *end) {
+    uint32_t fo = mt_cfg_flags_off(p, n), o, k, cnt, i, bl;
+    if (end) *end = 0;
+    if (!fo || fo >= n) return 0;
+    if (end) *end = fo + 1u;
+    bl = mt_cfg_rows_len(p + fo + 1u, n - (fo + 1u));
+    if (!bl) return 0;
+    cnt = p[fo + 1u];
+    if (end) *end = fo + 1u + bl;
+    if (r) {
+        o = fo + 2u;
+        for (i = 0; i < cnt; i++) {
+            memset(&r[i], 0, sizeof r[i]);
+            r[i].server = mt_cfg_rd32(p + o);
+            k = p[o + 4u];
+            memcpy(r[i].domain, p + o + 5u, k);
+            o += 5u + k;
+        }
+    }
+    return (int)cnt;
+}
+
 /* Preservation helpers for a writer that rewrites an existing resource (the control panel, R3):
- * the raw mode word (the parser folds anything but 1 to manual), and the bytes behind the flags
- * byte. *len is 0 and NULL is returned when there are none (or the layout cannot be followed). */
+ * the raw mode word (the parser folds anything but 1 to manual), and the unknown bytes behind the
+ * flags byte and the DNS rows. *len is 0 and NULL is returned when there are none (or the layout
+ * cannot be followed). */
 static inline uint16_t mt_cfg_raw_mode(const uint8_t *p, uint32_t n) {
     if (!p || n < 4u || ((uint32_t)p[0] << 8 | p[1]) != MT_CFG_VERSION) return 0;
     return (uint16_t)((uint32_t)p[2] << 8 | p[3]);
 }
+/* 1 if p holds a well-formed DNS row block (a count byte, even 0, and its rows). */
+static inline int mt_cfg_has_rows(const uint8_t *p, uint32_t n) {
+    uint32_t e, fo = mt_cfg_flags_off(p, n);
+    (void)mt_cfg_parse_rows(p, n, NULL, &e);
+    return fo && e > fo + 1u;
+}
 static inline const uint8_t *mt_cfg_tail(const uint8_t *p, uint32_t n, uint32_t *len) {
-    uint32_t fo = mt_cfg_flags_off(p, n);
+    uint32_t e;
     *len = 0;
-    if (!fo || fo + 1u >= n) return NULL;
-    *len = n - (fo + 1u);
-    return p + fo + 1u;
+    (void)mt_cfg_parse_rows(p, n, NULL, &e);
+    if (!e || e >= n) return NULL;
+    *len = n - e;
+    return p + e;
 }
 
 /* Write an MCFG v1 body: version, mode word, addr, mask, gateway, dns, domain (Pascal), flags
- * byte, then tail_len bytes of tail (an earlier resource's unknown trailing bytes; tail may be
- * NULL). Returns the length, or 0 if cap is too small or the domain is not a string of <= 63
- * characters. Fields are written as given (no validation: the loader validates). */
+ * byte, the DNS rows (rows/nrows; the count byte is written when there are rows, when block is
+ * nonzero (the earlier resource had a row block, mt_cfg_has_rows: a 0 count stays), or when the
+ * tail would read as a row block: a file with unknown bytes and no rows is rewritten byte for byte), then
+ * tail_len bytes of tail (an earlier resource's unknown trailing bytes; tail may be NULL). Returns
+ * the length, or 0 if cap is too small, nrows is above MT_DNS_ROUTES or a domain is not a string
+ * of <= 63 characters. Fields are written as given (no validation: the loader validates). */
 static inline uint32_t mt_cfg_build_keep(const mt_ifconfig *c, uint16_t mode_word, uint8_t flags,
+                                         const mt_dns_route *rows, int nrows, int block,
                                          const uint8_t *tail, uint32_t tail_len, uint8_t *out,
                                          uint32_t cap) {
-    uint32_t dl = 0, need;
+    uint32_t dl = 0, need, rl[MT_DNS_ROUTES], o;
+    int i, cb;
     while (dl < sizeof c->domain && c->domain[dl]) dl++;
     if (dl > 63u) return 0;
     if (!tail) tail_len = 0;
-    need = 22u + dl + tail_len;
+    if (!rows) nrows = 0;
+    if (nrows < 0 || nrows > MT_DNS_ROUTES) return 0;
+    cb = nrows || block || mt_cfg_rows_len(tail, tail_len);   /* else the tail follows the flags */
+    need = 22u + dl + tail_len + (cb ? 1u : 0u);
+    for (i = 0; i < nrows; i++) {
+        rl[i] = 0;
+        while (rl[i] < sizeof rows[i].domain && rows[i].domain[rl[i]]) rl[i]++;
+        if (rl[i] > 63u) return 0;
+        need += 5u + rl[i];
+    }
     if (!out || cap < need) return 0;
     out[0] = 0; out[1] = (uint8_t)MT_CFG_VERSION;
     out[2] = (uint8_t)(mode_word >> 8); out[3] = (uint8_t)mode_word;
@@ -163,16 +229,28 @@ static inline uint32_t mt_cfg_build_keep(const mt_ifconfig *c, uint16_t mode_wor
     out[20] = (uint8_t)dl;
     memcpy(out + 21, c->domain, dl);
     out[21 + dl] = flags;
-    if (tail_len) memcpy(out + 22 + dl, tail, tail_len);
+    o = 22u + dl;
+    if (cb) out[o++] = (uint8_t)nrows;
+    for (i = 0; i < nrows; i++) {
+        mt_ip4 a = rows[i].server;
+        out[o] = (uint8_t)(a >> 24); out[o + 1] = (uint8_t)(a >> 16);
+        out[o + 2] = (uint8_t)(a >> 8); out[o + 3] = (uint8_t)a;
+        out[o + 4] = (uint8_t)rl[i];
+        memcpy(out + o + 5, rows[i].domain, rl[i]);
+        o += 5u + rl[i];
+    }
+    if (tail_len) memcpy(out + o, tail, tail_len);
     return need;
 }
 
 /* The plain writer: mode 0/1, flags = bit 0 (MT_CFG_FLAG_LOG) from log_on. */
 static inline uint32_t mt_cfg_build(const mt_ifconfig *c, uint8_t mode, uint8_t log_on, uint8_t *out,
                                     uint32_t cap) {
-    return mt_cfg_build_keep(c, mode, (uint8_t)(log_on ? MT_CFG_FLAG_LOG : 0), NULL, 0, out, cap);
+    return mt_cfg_build_keep(c, mode, (uint8_t)(log_on ? MT_CFG_FLAG_LOG : 0), NULL, 0, 0, NULL, 0, out, cap);
 }
 
-int mt_cfg_load(mt_ifconfig *c, uint8_t *mode, uint8_t *flags);   /* Mac only: MT_CFG_OK / _NOFILE / _NORES */
+/* Mac only: MT_CFG_OK / _NOFILE / _NORES. rows (room for MT_DNS_ROUTES) gets the DNS rows, *nrows
+ * their number (0 unless MT_CFG_OK). */
+int mt_cfg_load(mt_ifconfig *c, uint8_t *mode, uint8_t *flags, mt_dns_route *rows, int *nrows);
 
 #endif /* MT_CFG_H */

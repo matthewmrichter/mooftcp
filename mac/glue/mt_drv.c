@@ -162,6 +162,8 @@ __attribute__((cold)) static long boot(void *drvr) {
     mt_limits lim;
     mt_link link;
     mt_ifconfig cfg;
+    mt_dns_route rows[MT_DNS_ROUTES];
+    int nrows;
     uint8_t mode = 0, cflags = 0;
     uint32_t len, off, ea, eb;
     uint8_t *raw;
@@ -173,7 +175,7 @@ __attribute__((cold)) static long boot(void *drvr) {
     if (g_res) return MT_BOOT_AGAIN;
     if (mt_mac_unit_find((const uint8_t *)"\p.ipp")) return MT_BOOT_TAKEN;   /* MacTCP is there */
 
-    cr = mt_cfg_load(&cfg, &mode, &cflags);
+    cr = mt_cfg_load(&cfg, &mode, &cflags, rows, &nrows);
     mt_limits_default(&lim);
     off = ((uint32_t)sizeof(MtRes) + 7u) & ~7u;
     len = off + mt_pb_size(&lim);
@@ -202,6 +204,7 @@ __attribute__((cold)) static long boot(void *drvr) {
     if (!r->d) { mt_mac_free(raw); return MT_BOOT_NOMEM; }
     mt_mac_entropy(&ea, &eb);
     mt_set_entropy(r->d->s, ea, eb);
+    mt_dns_set_routes(r->d->s, rows, nrows);     /* the prefs' extra DNS rows (any mode, Lite too) */
     /* Diagnostic log (prefs flag): switched on while nothing else can enter the stack, i.e. before
      * g_res is set and the gate opens (one writer context from then on). The log is read by MoofDiag
      * at task time straight from the resident block (mt_log_read: one reader context; the gate is

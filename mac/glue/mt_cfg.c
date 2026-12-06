@@ -9,13 +9,14 @@
 #pragma GCC diagnostic ignored "-Warray-bounds"
 #define LM_BOOTDRIVE (*(volatile int16_t *)0x210)   /* working directory of the System Folder */
 
-int mt_cfg_load(mt_ifconfig *c, uint8_t *mode, uint8_t *flags) {
+int mt_cfg_load(mt_ifconfig *c, uint8_t *mode, uint8_t *flags, mt_dns_route *rows, int *nrows) {
     short saved = CurResFile(), ref;
     Handle h;
     int r = MT_CFG_NORES;
     memset(c, 0, sizeof *c);
     *mode = 0;
     *flags = 0;
+    *nrows = 0;
     ref = OpenRFPerm((ConstStringPtr)"\pMoofTCP Prefs", LM_BOOTDRIVE, fsRdPerm);
     if (ref == -1) {
         UseResFile(saved);
@@ -24,7 +25,11 @@ int mt_cfg_load(mt_ifconfig *c, uint8_t *mode, uint8_t *flags) {
     h = Get1Resource('MCFG', 128);
     if (h) {
         HLock(h);
-        if (mt_cfg_parse_flags((const uint8_t *)*h, (uint32_t)GetHandleSize(h), c, mode, flags) == 0) r = MT_CFG_OK;
+        uint32_t n = (uint32_t)GetHandleSize(h);
+        if (mt_cfg_parse_flags((const uint8_t *)*h, n, c, mode, flags) == 0) {
+            r = MT_CFG_OK;
+            *nrows = mt_cfg_parse_rows((const uint8_t *)*h, n, rows, NULL);
+        }
         HUnlock(h);
         ReleaseResource(h);
     }

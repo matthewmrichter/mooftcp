@@ -101,7 +101,19 @@ INSTALL
      domain, and save. Restart again. (MoofTCP, not Lite: you can
      tick "Get the address by DHCP" instead of typing an address.
      MoofTCP Lite says "MoofTCP Lite does not support DHCP." in
-     that place.)
+     that place.) The slider under the subnet mask sets the mask
+     too: drag it, or type the mask and the slider follows.
+
+MORE DNS
+
+"More DNS..." in the control panel holds up to three extra name
+servers, each for a domain, like MacTCP's "Domain Name Server
+Information". A name that ends in one of the domains (say
+nas.home.lan for the domain home.lan) is looked up with that
+server; other names use the DNS server in the panel. A domain of
+"." means every name, for a backup server. If a server does not
+answer, MoofTCP tries the next one that fits, then the panel's
+DNS server. Click OK, then Save, and restart.
 
 Until you save an address, MoofTCP stays "not configured" and
 programs see that no network is set up. It needs no default
@@ -147,8 +159,8 @@ REPORTING PROBLEMS
 MoofTCP keeps a small diagnostic log of what it did (connections
 opening and closing, retransmissions, dropped packets, failed
 name lookups). It costs almost nothing and is on by default for
-new settings. The switch is the "Keep a diagnostic log" box in
-the MoofTCP control panel, under the five fields; a change takes
+new settings. The switch is the "Diagnostic log" box in the
+MoofTCP control panel, under the five fields; a change takes
 effect after you restart.
 
 If a program misbehaves (a connection hangs, a transfer stops, a

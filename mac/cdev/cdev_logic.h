@@ -7,7 +7,7 @@
  *  - The check line: cdl_check_key is what the line shows; redraw only when the key changes. The IP
  *    message depends on whether the IP field is empty ("required" vs "invalid"), so that is part
  *    of the key.
- *  - Field caps: 15 characters for the four addresses, 63 for the domain (cdl_field_cap); a typed
+ *  - Field caps: 15 characters for the addresses, 63 for the domains (cdl_field_cap); a typed
  *    or pasted character that would exceed the cap is refused (cdl_insert_ok).
  *  - Save / close decisions: cdl_save_action (Save button) and cdl_close_action (closeDev).
  *  - The draft: edits the user could not save (invalid at close) are kept in resource 'MCFD' 128
@@ -63,7 +63,8 @@ int cdl_insert_ok(int cur, int sel, int n, int cap);
 int cdl_key_inserts(unsigned char c);
 
 void cdl_pcat(unsigned char *ps, const char *c);          /* append a C string, capped at 255 */
-int cdl_fields_equal(const CfeFields *a, const CfeFields *b);   /* the five texts and the log flag */
+int cdl_fields_equal(const CfeFields *a, const CfeFields *b);   /* every text and both flags */
+int cdl_rows_equal(const CfeFields *a, const CfeFields *b);     /* the More DNS rows only */
 
 void cdl_problem_text(const CfeFields *f, int rc, const CfeError *e, unsigned char *ps);
 int cdl_check_key(const CfeFields *f, int rc, const CfeError *e);   /* 0 = nothing to show */
@@ -82,13 +83,36 @@ enum { CDL_CLOSE_NOTHING = 1,  /* nothing changed (or the same invalid draft is 
 /* draft: the draft read at initDev, NULL if there was none. rc: cfe_validate(cur). */
 int cdl_close_action(const CfeFields *cur, const CfeFields *saved, const CfeFields *draft, int rc);
 
-/* The draft resource: version byte 3, the five fields as Pascal strings, then the log flag byte
- * (0/1) and the DHCP flag byte (0/1, Plan 4). Version 2 (Task 11b: no DHCP byte, dhcp 0) and
+/* The draft resource: version byte 4, the five fields as Pascal strings, then the log flag byte
+ * (0/1), the DHCP flag byte (0/1, Plan 4) and the More DNS rows (1.2: domain, server, per row, as
+ * Pascal strings). Version 3 (no rows) still decodes. Version 2 (Task 11b: no DHCP byte, dhcp 0) and
  * version 1 (Task 8 fix round 1: no flag bytes; its log comes from default_log, the panel passes
  * the saved value) still decode. encode returns the length, 0 if cap is too small. decode: 0 on
  * success, -1 if not a usable draft (f all empty). */
 uint32_t cdl_draft_encode(const CfeFields *f, uint8_t *out, uint32_t cap);
 int cdl_draft_decode(const uint8_t *p, uint32_t n, CfeFields *f, int default_log);
+
+/* The netmask slider (1.2): a horizontal scroll bar under the mask field, prefixes
+ * CDL_PREFIX_MIN..CDL_PREFIX_MAX, kept in sync with the typed mask both ways.
+ *  - cdl_mask_prefix: the prefix the fields mean: the typed mask's (1..32), or with the mask empty
+ *    and a valid IP the class mask's (what the loader uses); 0 when the mask is invalid or both are
+ *    empty (the slider stays where it is).
+ *  - cdl_slider_value: the slider position for a prefix (clamped to the range).
+ *  - cdl_slider_step: the new position after a click on part (Control Manager part codes: 20/21
+ *    the arrows, 22/23 the page areas, -1 / +1 and -4 / +4; anything else, the thumb, keeps value).
+ *  - cdl_prefix_mask: the mask text for a prefix ("255.255.255.0" for 24).
+ *  - cdl_prefix_label: the readout beside the slider: "Prefix /24", or "Prefix" for 0. */
+#define CDL_PREFIX_MIN 8
+#define CDL_PREFIX_MAX 30
+int cdl_mask_prefix(const CfeFields *f);
+int cdl_slider_value(int prefix);
+int cdl_slider_step(int value, int part);
+void cdl_prefix_mask(int prefix, char out[16]);
+void cdl_prefix_label(int prefix, unsigned char *ps);
+
+/* The check line when nothing is wrong (1.2: the note line's text moved here). draft: the panel
+ * shows a draft kept from last time. */
+void cdl_note_text(int draft, unsigned char *ps);
 
 /* The saved settings from MCFG 128 (res may be NULL: no file / no resource). An unusable or
  * missing resource gives empty fields with log ON: the default for a new prefs file (Task 11b). */

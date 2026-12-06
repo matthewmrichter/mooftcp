@@ -465,7 +465,7 @@ def switch_tests():
     for name, cond in (
             ("OFF text has no 'diagnostic log' / 'Keep a' and no marker", b"diagnostic log" not in off.lower() and b"keep a" not in off.lower() and b"DIAGNOSTIC LOG TEXT" not in off),
             ("OFF text has no empty 'REPORTING PROBLEMS' heading", b"REPORTING PROBLEMS" not in off),
-            ("ON text has the block and no marker", b"Keep a diagnostic log" in on and b"DIAGNOSTIC LOG TEXT" not in on),
+            ("ON text has the block and no marker", b"\"Diagnostic log\" box" in on and b"DIAGNOSTIC LOG TEXT" not in on),
             ("OFF is shorter than ON", len(off) < len(on))):
         print("SELF-TEST %s: %s" % ("ok" if cond else "FAIL", name))
         good = good and cond
