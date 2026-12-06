@@ -2,11 +2,15 @@
 
 ## 1.2 (2026-12-06)
 
-Name servers by domain and a netmask slider. 1.2 also includes everything in 1.1rc1 below (1.1 had no final
-release), so an update from 1.0 gets the speed-ups too.
+The first release since 1.0: faster, with name servers by domain and a netmask slider in the control panel.
+
+There was no 1.1 release. The speed work below was first published as a test build, the 1.1 release candidate
+(1.1rc1, 2026-11-13), and measured on a real Mac in that form. 1.2 contains all of it, so this entry lists
+everything that changed since 1.0.
 
 ### New
 
+- **Faster.** Less work per MacTCP call, per packet and per timer tick (measurements below).
 - **Netmask slider.** The control panel has a slider under the subnet mask, from /8 to /30, with a
   "Prefix /24" readout. Dragging it fills in the mask; typing a mask (or only an IP address, for its
   class mask) moves it.
@@ -16,37 +20,17 @@ release), so an update from 1.0 gets the speed-ups too.
   every name), and other names with the panel's DNS server. When a server does not answer, the two
   retries go to the next matching server, then to the panel's DNS server. Reverse lookups work the same
   way (for example `168.192.in-addr.arpa`). DHCP still fills in only the panel's DNS server and domain.
-- The rows are stored behind the existing settings in `MoofTCP Prefs`, so MoofTCP 1.0 and 1.1rc1 still read
-  the file (they ignore the rows, and their control panel keeps them when it saves).
-
-### Changed
-
-- The control panel's log box is now "Diagnostic log", beside the new button, and the "Changes take
-  effect after you restart." note appears in the check line when nothing needs fixing.
-- Resident memory stays below MacTCP's: in the emulator, 173,284 bytes over the no-network baseline after
-  network use (MoofTCP Lite 168,356; MacTCP 195,046). Driver code 95,008 bytes (Lite 90,175).
-
-### Tested
-
-- The netmask slider and More DNS in the Snow emulator only: the slider (drag, arrows, page clicks, typed
-  masks), the More DNS dialog and its checks, and a name lookup through a More DNS server while the
-  panel's DNS server did not answer. Not yet tried on a real Mac.
-- In Snow: ApiProbe against MoofTCP (every group and the resolver suite), the resident-memory check (full
-  and Lite).
-- 48 host tests (46 for the Lite configuration), with AddressSanitizer and UBSan.
-
-## 1.1rc1 (release candidate, 2026-11-13)
-
-A faster MoofTCP. The programs, settings file and installer work as in 1.0.
+- The rows are stored behind the existing settings in `MoofTCP Prefs`, so older versions still read the
+  file (they ignore the rows, and their control panel keeps them when it saves).
 
 ### Faster
 
-Measured on a real Mac Classic (System 6.0.8, 4 MB, BlueSCSI v2 Wi-Fi), timed on the PC. The table compares
-MoofTCP 1.1 with MoofPort 1.1 against 1.0's behaviour (the MoofTCP 1.0 engine, with MoofPort at 1.0's settings).
-The gains come from both together: MoofTCP 1.1's shorter call path and MoofPort's `steadyack` timing, which
-MoofTCP 1.1 switches on. Medians:
+Measured on a real Mac Classic (System 6.0.8, 4 MB, BlueSCSI v2 Wi-Fi) with the release candidate, timed on the
+PC; 1.2 adds More DNS and the control panel changes on top of it. The table compares MoofTCP with MoofPort 1.1
+against 1.0's behaviour (the MoofTCP 1.0 engine, with MoofPort at 1.0's settings). The gains come from both
+together: MoofTCP's shorter call path and MoofPort's `steadyack` timing, which MoofTCP switches on. Medians:
 
-| | 1.0 | 1.1 |
+| | 1.0 | 1.2 |
 |---|---|---|
 | Echo round trip, 1 byte | 53.6 ms | 41.4 ms |
 | Terminal burst, 2,000 bytes | 153.6 ms | 124.6 ms |
@@ -59,12 +43,12 @@ copies (too few pairs with the volume mounted). The network was noisy that day: 
 ranged from 11 to 40 KB/s. The figures were measured over Wi-Fi and vary with the network.
 
 With the DaynaPORT driver the gain is small, because MoofTCP leaves DaynaPORT's driver as it is: echo about
-54.9 ms with MoofTCP 1.1 against 57.6 ms with 1.0 (two blocks on 2026-11-14; the 1.0 figure is from an earlier
-session with different Wi-Fi settings, so this is not a clean comparison).
+54.9 ms against 57.6 ms with 1.0 (two blocks on 2026-11-14; the 1.0 figure is from an earlier session with
+different Wi-Fi settings, so this is not a clean comparison).
 
 Against stock MacTCP with the DaynaPORT driver in the same session (3 blocks, medians): MacTCP still answers faster
 (echo 33.6 ms, terminal burst 109.1 ms) and usually sends faster, though its send figures varied widely that day;
-MoofTCP 1.1 with MoofPort receives faster (MacTCP 45.5 KB/s).
+MoofTCP with MoofPort receives faster (MacTCP 45.5 KB/s).
 
 ### Changed
 
@@ -76,9 +60,11 @@ MoofTCP 1.1 with MoofPort receives faster (MacTCP 45.5 KB/s).
 - A Control call with csCode 65 (`accRun`) from a program now returns 0; it returned -4 in 1.0.
 - A TCP connection to the Mac's own address can complete its steps in a different order from MacTCP's (ApiProbe
   case 703). This is timing only; the connection works.
-- Resident memory stays below MacTCP's: in the emulator, 171,816 bytes over the no-network baseline after network
-  use (MoofTCP Lite 166,852; MacTCP 195,046).
+- The control panel's log box is now "Diagnostic log", beside the new More DNS button, and the "Changes take
+  effect after you restart." note appears in the check line when nothing needs fixing.
 - The prefs reader and the name resolver are built for size; they run only at start-up and for name lookups.
+- Resident memory stays below MacTCP's: in the emulator, 173,284 bytes over the no-network baseline after
+  network use (MoofTCP Lite 168,356; MacTCP 195,046). Driver code 95,008 bytes (Lite 90,175).
 
 ### Diagnostic tools
 
@@ -91,15 +77,19 @@ MoofTCP 1.1 with MoofPort receives faster (MacTCP 45.5 KB/s).
 
 ### Tested
 
-- On a real Mac Classic with the MoofPort driver (sessions conf3 and conf3b, 10 blocks each) and with the DaynaPORT
-  driver (session m1rc, 2 blocks).
-- In the Snow emulator: the installer (install, switch to MacTCP and back, unattended), MultiFinder runs with two
-  applications (full and Lite), ApiProbe against MacTCP's recorded answers, and the resident-memory check.
-- 47 host tests (45 for the Lite configuration), with AddressSanitizer and UBSan.
+- The speed changes on a real Mac Classic with the release candidate: with the MoofPort driver (sessions conf3 and
+  conf3b, 10 blocks each) and with the DaynaPORT driver (session m1rc, 2 blocks).
+- The netmask slider and More DNS in the Snow emulator only: the slider (drag, arrows, page clicks, typed
+  masks), the More DNS dialog and its checks, and a name lookup through a More DNS server while the
+  panel's DNS server did not answer. Not yet tried on a real Mac.
+- In Snow: the installer (install, switch to MacTCP and back, unattended), MultiFinder runs with two applications
+  (full and Lite), ApiProbe against MoofTCP (every group and the resolver suite) and against MacTCP's recorded
+  answers, and the resident-memory check (full and Lite).
+- 48 host tests (46 for the Lite configuration), with AddressSanitizer and UBSan.
 
 ### Going back to 1.0
 
-The 1.0 Installer does not replace a newer MoofTCP. To go back, click Remove in the 1.1rc1 Installer first, then
+The 1.0 Installer does not replace a newer MoofTCP. To go back, click Remove in the 1.2 Installer first, then
 Install in the 1.0 Installer, and restart. Your `MoofTCP Prefs` settings are kept.
 
 ### Known limitations
@@ -114,9 +104,10 @@ AppleShare volumes set to open at start-up can fail to mount. At start-up AppleS
 AppleTalk multicast lookups (4 tries in about 2 seconds, no retry), and on Wi-Fi these are lost far more often than
 normal traffic. Measured on the test setup: with the server's Wi-Fi power saving on, about 1 in 7 to 1 in 3 boots
 failed; with it off, 0 of 15 at night but up to 1 in 3 at busy times of day. The stock MacTCP + DaynaPORT driver
-fails the same way, and in an interleaved test MacTCP + MoofPort failed 4 of 10 boots and MoofTCP 1.1 + MoofPort 1
-of 10. It is not caused by MoofTCP or MoofPort. Workaround: open the volume from the Chooser; to make it rarer,
-reduce multicast loss (a wired connection for the server, the server's Wi-Fi power saving off).
+fails the same way, and in an interleaved test MacTCP + MoofPort failed 4 of 10 boots and MoofTCP (release
+candidate) + MoofPort 1 of 10. It is not caused by MoofTCP or MoofPort. Workaround: open the volume from the
+Chooser; to make it rarer, reduce multicast loss (a wired connection for the server, the server's Wi-Fi power
+saving off).
 
 ## 1.0 (first release)
 
