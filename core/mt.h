@@ -132,7 +132,8 @@ mt_stack *mt_stack_init(void *mem, uint32_t len, const mt_limits *l, const mt_li
  *  - A DNS server or domain change cancels nothing: queries already in progress keep their
  *    slot and ID, and their next retry is sent to the new server and (for a name without a
  *    dot that was being searched with a domain) with the new domain. Answers are accepted
- *    only from the current server. Queries started afterwards use the new values at once.
+ *    only from a currently configured server (the default or one of mt_dns_set_routes').
+ *    Queries started afterwards use the new values at once.
  *  - Call mt_next_deadline afterwards like after any API call. */
 void      mt_set_config(mt_stack *s, const mt_ifconfig *c);
 /* Reseed from the platform's entropy (Ticks, Time, mouse, ...): `a` becomes the base of the
@@ -254,6 +255,23 @@ int  mt_dns_ptr(mt_stack *s, mt_ip4 addr, char *namebuf, uint16_t cap, mt_dns_pt
  * matches. Legal from callbacks. */
 void mt_dns_cancel(mt_stack *s, const void *target);
 int  mt_dns_ptr_name(mt_ip4 a, char out[32]);    /* "d.c.b.a.in-addr.arpa"; returns its length */
+/* Name servers by domain (MacTCP's "Domain Name Server Information" table). The configuration's
+ * dns and domain (mt_set_config, DHCP) are the default row; up to MT_DNS_ROUTES more rows map a
+ * domain to a server. Each question (the name as it goes on the wire, after the search domain is
+ * appended) is sent to the servers whose domain it ends with, at a label boundary and ignoring
+ * case: the longest domain first (the default row, if it has a domain, first among equals, then the rows
+ * in order), then the default server; the first send and each of the two retransmissions go to the next of
+ * these in turn, wrapping. A domain of "" or "." matches every name. Answers are accepted from
+ * any configured server. Only the default row's domain is ever appended to a name.
+ * mt_dns_set_routes replaces the rows: a row with server 0 or an unusable address (0.x, 127/8,
+ * >= 224), or a domain that is not a host name (an optional trailing dot is dropped), is skipped.
+ * Returns the number of rows kept. Like a DNS server change it cancels nothing: retries of
+ * queries in progress use the new rows. mt_dns_get_routes copies the kept rows into r (room for
+ * MT_DNS_ROUTES) and returns their number. */
+#define MT_DNS_ROUTES 3
+typedef struct { mt_ip4 server; char domain[64]; } mt_dns_route;
+int  mt_dns_set_routes(mt_stack *s, const mt_dns_route *r, int n);
+int  mt_dns_get_routes(const mt_stack *s, mt_dns_route *r);
 typedef void (*mt_dns_enum_cb)(void *user, const char *name, const mt_ip4 *addr, uint8_t naddr,
                                uint32_t ttl_left_s);
 void mt_dns_enum_cache(mt_stack *s, mt_dns_enum_cb cb, void *user, uint32_t now);

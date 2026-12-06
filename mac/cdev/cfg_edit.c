@@ -79,9 +79,35 @@ static int fail(CfeError *e, int field, int code) {
     return code;
 }
 
+/* Row i: 0 unused, 1 usable (filled into *r when r is not NULL), else the CFE_E_* code with
+ * *field set. */
+static int row_check(const CfeFields *f, int i, mt_dns_route *r, int *field) {
+    const char *d = f->rdom[i], *v = f->rsrv[i];
+    mt_ip4 a;
+    if (!terminated(d, sizeof f->rdom[i])) { *field = CFE_F_RDOM(i); return CFE_E_RDOM; }
+    if (!terminated(v, sizeof f->rsrv[i])) { *field = CFE_F_RSRV(i); return CFE_E_RSRV; }
+    if (!d[0] && !v[0]) return 0;
+    if (!d[0] || (strcmp(d, ".") != 0 && !domain_ok(d))) { *field = CFE_F_RDOM(i); return CFE_E_RDOM; }
+    *field = CFE_F_RSRV(i);
+    if (!v[0] || !cfe_parse_ip(v, &a)) return CFE_E_RSRV;
+    if (!plain_ok(a)) return CFE_E_ADDR_RESERVED;
+    if (r) { memset(r, 0, sizeof *r); r->server = a; strcpy(r->domain, d); }
+    return 1;
+}
+
+int cfe_validate_rows(const CfeFields *f, CfeError *err) {
+    int i, rc, fld;
+    if (err) { err->field = CFE_F_NONE; err->code = CFE_OK; }
+    for (i = 0; i < CFE_ROWS; i++) {
+        rc = row_check(f, i, NULL, &fld);
+        if (rc > 1) return fail(err, fld, rc);
+    }
+    return CFE_OK;
+}
+
 int cfe_validate(const CfeFields *f, CfeError *err) {
     mt_ip4 ip = 0, mask = 0, gw = 0, dns = 0;
-    int have_ip, have_mask, have_gw, have_dns, offnet = 0;
+    int have_ip, have_mask, have_gw, have_dns, offnet = 0, have_rows = 0, i, rc, fld;
     if (err) { err->field = CFE_F_NONE; err->code = CFE_OK; }
     if (!terminated(f->ip, sizeof f->ip)) return fail(err, CFE_F_IP, CFE_E_IP);
     if (!terminated(f->mask, sizeof f->mask)) return fail(err, CFE_F_MASK, CFE_E_MASK);
@@ -96,10 +122,15 @@ int cfe_validate(const CfeFields *f, CfeError *err) {
     if (have_gw && !cfe_parse_ip(f->gw, &gw)) return fail(err, CFE_F_GW, CFE_E_GW);
     if (have_dns && !cfe_parse_ip(f->dns, &dns)) return fail(err, CFE_F_DNS, CFE_E_DNS);
     if (!domain_ok(f->domain)) return fail(err, CFE_F_DOMAIN, CFE_E_DOMAIN);
+    for (i = 0; i < CFE_ROWS; i++) {
+        rc = row_check(f, i, NULL, &fld);
+        if (rc > 1) return fail(err, fld, rc);
+        have_rows |= rc;
+    }
 
     if (!have_ip) {
         if (!CFE_HAS_DHCP || !f->dhcp) {           /* Lite: always the manual rule */
-            if (have_mask || have_gw || have_dns) return fail(err, CFE_F_IP, CFE_E_IP);
+            if (have_mask || have_gw || have_dns || have_rows) return fail(err, CFE_F_IP, CFE_E_IP);
             return CFE_OK;
         }
         /* DHCP without a hint: the typed fallbacks must still be usable addresses */
@@ -125,10 +156,13 @@ int cfe_validate(const CfeFields *f, CfeError *err) {
 uint32_t cfe_encode(const CfeFields *f, const uint8_t *prior, uint32_t prior_len, uint8_t *out,
                     uint32_t cap) {
     mt_ifconfig c, junk;
+    mt_dns_route rows[CFE_ROWS];
+    int nrows = 0, i, fld;
     uint16_t mode = MT_CFG_MODE_MANUAL;
     uint8_t flags = 0, pm;
     const uint8_t *tail = NULL;
     uint32_t tail_len = 0;
+    int block = 0;
     if (cfe_is_fatal(cfe_validate(f, NULL))) return 0;
     memset(&c, 0, sizeof c);
     if (f->ip[0]) cfe_parse_ip(f->ip, &c.addr);
@@ -137,23 +171,35 @@ uint32_t cfe_encode(const CfeFields *f, const uint8_t *prior, uint32_t prior_len
     if (f->dns[0]) cfe_parse_ip(f->dns, &c.dns);
     memcpy(c.domain, f->domain, sizeof c.domain);
     c.mtu = 1500;
+    for (i = 0; i < CFE_ROWS; i++)
+        if (row_check(f, i, &rows[nrows], &fld) == 1) nrows++;
     if (prior && mt_cfg_parse_flags(prior, prior_len, &junk, &pm, &flags) == 0) {
         mode = mt_cfg_raw_mode(prior, prior_len);
         tail = mt_cfg_tail(prior, prior_len, &tail_len);
+        block = mt_cfg_has_rows(prior, prior_len);
     } else {
         flags = 0;
     }
     if (CFE_HAS_DHCP && f->dhcp) mode = MT_CFG_MODE_DHCP;
     else if (mode == MT_CFG_MODE_DHCP) mode = MT_CFG_MODE_MANUAL;   /* unknown words stay (R3); Lite: never 1 */
     flags = (uint8_t)((flags & (uint8_t)~MT_CFG_FLAG_LOG) | (f->log ? MT_CFG_FLAG_LOG : 0));
-    return mt_cfg_build_keep(&c, mode, flags, tail, tail_len, out, cap);
+    return mt_cfg_build_keep(&c, mode, flags, rows, nrows, block, tail, tail_len, out, cap);
 }
 
 int cfe_decode(const uint8_t *res, uint32_t n, CfeFields *f) {
     mt_ifconfig c;
+    mt_dns_route rows[CFE_ROWS];
     uint8_t mode, flags;
+    int nrows, i, k = 0, fld;
     memset(f, 0, sizeof *f);
     if (mt_cfg_parse_flags(res, n, &c, &mode, &flags) != 0) return -1;
+    nrows = mt_cfg_parse_rows(res, n, rows, NULL);
+    for (i = 0; i < nrows; i++) {                       /* shown in order; refused rows are blanked */
+        strcpy(f->rdom[k], rows[i].domain[0] ? rows[i].domain : ".");
+        if (plain_ok(rows[i].server)) cfe_format_ip(rows[i].server, f->rsrv[k]);
+        if (row_check(f, k, NULL, &fld) == 1) k++;
+        else { f->rdom[k][0] = 0; f->rsrv[k][0] = 0; }
+    }
     if (c.addr) {
         cfe_format_ip(c.addr, f->ip);
         cfe_format_ip(c.mask, f->mask);

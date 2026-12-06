@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.2 (2026-12-06)
+
+Name servers by domain and a netmask slider. 1.2 also includes everything in 1.1rc1 below (1.1 had no final
+release), so an update from 1.0 gets the speed-ups too.
+
+### New
+
+- **Netmask slider.** The control panel has a slider under the subnet mask, from /8 to /30, with a
+  "Prefix /24" readout. Dragging it fills in the mask; typing a mask (or only an IP address, for its
+  class mask) moves it.
+- **More DNS (name servers by domain).** A "More DNS..." button in the control panel opens a table of up
+  to three domain and server pairs, like MacTCP's "Domain Name Server Information". A name that ends in
+  one of the domains is looked up with that row's server (the longest matching domain first; "." means
+  every name), and other names with the panel's DNS server. When a server does not answer, the two
+  retries go to the next matching server, then to the panel's DNS server. Reverse lookups work the same
+  way (for example `168.192.in-addr.arpa`). DHCP still fills in only the panel's DNS server and domain.
+- The rows are stored behind the existing settings in `MoofTCP Prefs`, so MoofTCP 1.0 and 1.1rc1 still read
+  the file (they ignore the rows, and their control panel keeps them when it saves).
+
+### Changed
+
+- The control panel's log box is now "Diagnostic log", beside the new button, and the "Changes take
+  effect after you restart." note appears in the check line when nothing needs fixing.
+- Resident memory stays below MacTCP's: in the emulator, 173,284 bytes over the no-network baseline after
+  network use (MoofTCP Lite 168,356; MacTCP 195,046). Driver code 95,008 bytes (Lite 90,175).
+
+### Tested
+
+- The netmask slider and More DNS in the Snow emulator only: the slider (drag, arrows, page clicks, typed
+  masks), the More DNS dialog and its checks, and a name lookup through a More DNS server while the
+  panel's DNS server did not answer. Not yet tried on a real Mac.
+- In Snow: ApiProbe against MoofTCP (every group and the resolver suite), the resident-memory check (full
+  and Lite).
+- 48 host tests (46 for the Lite configuration), with AddressSanitizer and UBSan.
+
 ## 1.1rc1 (release candidate, 2026-11-13)
 
 A faster MoofTCP. The programs, settings file and installer work as in 1.0.
@@ -26,6 +61,10 @@ ranged from 11 to 40 KB/s. The figures were measured over Wi-Fi and vary with th
 With the DaynaPORT driver the gain is small, because MoofTCP leaves DaynaPORT's driver as it is: echo about
 54.9 ms with MoofTCP 1.1 against 57.6 ms with 1.0 (two blocks on 2026-11-14; the 1.0 figure is from an earlier
 session with different Wi-Fi settings, so this is not a clean comparison).
+
+Against stock MacTCP with the DaynaPORT driver in the same session (3 blocks, medians): MacTCP still answers faster
+(echo 33.6 ms, terminal burst 109.1 ms) and usually sends faster, though its send figures varied widely that day;
+MoofTCP 1.1 with MoofPort receives faster (MacTCP 45.5 KB/s).
 
 ### Changed
 

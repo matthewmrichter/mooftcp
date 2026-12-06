@@ -465,7 +465,7 @@ def switch_tests():
     for name, cond in (
             ("OFF text has no 'diagnostic log' / 'Keep a' and no marker", b"diagnostic log" not in off.lower() and b"keep a" not in off.lower() and b"DIAGNOSTIC LOG TEXT" not in off),
             ("OFF text has no empty 'REPORTING PROBLEMS' heading", b"REPORTING PROBLEMS" not in off),
-            ("ON text has the block and no marker", b"Keep a diagnostic log" in on and b"DIAGNOSTIC LOG TEXT" not in on),
+            ("ON text has the block and no marker", b"\"Diagnostic log\" box" in on and b"DIAGNOSTIC LOG TEXT" not in on),
             ("OFF is shorter than ON", len(off) < len(on))):
         print("SELF-TEST %s: %s" % ("ok" if cond else "FAIL", name))
         good = good and cond
@@ -535,13 +535,19 @@ def self_test(paths, inst, readme):
         shutil.rmtree(tmp, ignore_errors=True)
     # the embedded files: a Lite file that does not say Lite (one byte of 'MTCP' 129's long string) must fail
     blob = bytearray(open(INSTALLER_BIN, "rb").read())
-    needle = ("MoofTCP Lite %s (" % VERSION).encode()
-    i = bytes(blob).find(needle)
-    if i < 0 or bytes(blob).find(needle, i + 1) >= 0:
-        print("SELF-TEST FAIL: no unique Lite long string in the installer")
+    # A final release has no " (release candidate)" suffix, and its 'vers' 1 and 2 and owner string are then
+    # the same text: alter every copy, so 'vers' 1 says "Lyte" whichever one it is.
+    needle = ("MoofTCP Lite %s" % VERSION).encode()
+    hits, i = [], bytes(blob).find(needle)
+    while i >= 0:
+        hits.append(i)
+        i = bytes(blob).find(needle, i + 1)
+    if not hits:
+        print("SELF-TEST FAIL: no Lite long string in the installer")
         good = False
     else:
-        blob[i + 9] = ord("y")                  # "MoofTCP Lyte ..."
+        for i in hits:
+            blob[i + 9] = ord("y")              # "MoofTCP Lyte ..."
         try:
             embedded_check(bytes(blob), VERSION)
             print("SELF-TEST FAIL: an installer whose 'MTCP' 129 says %r still passes the embedded check" % "Lyte")

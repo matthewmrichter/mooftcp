@@ -17,7 +17,12 @@
  * Retry schedule per question: sent at t0, again at t0+2 s and t0+6 s, TIMEOUT at t0+14 s.
  * Dotless names are first asked as name.domain (when a domain is configured) and, on any
  * negative answer (NXDOMAIN, no data, SERVFAIL), as the bare name with a fresh ID and schedule;
- * a TIMEOUT of the first question is final. A name with a dot or a trailing dot is absolute. */
+ * a TIMEOUT of the first question is final. A name with a dot or a trailing dot is absolute.
+ *
+ * Servers (mt_dns_set_routes): each send of a question goes to the next server in its list (the
+ * rows whose domain the asked name ends with, longest first, then the default server), so the
+ * two retransmissions reach the backups. The list is rebuilt per send from the current rows
+ * (no state is kept for it); answers are accepted from any configured server. */
 
 #define DNS_PORT 53u
 #define DNS_HDR 12u
@@ -99,6 +104,62 @@ static void q_attempt(const mt_stack *s, const mt_dns_q *q, char *dst) {
     memcpy(dst, q->name, n);
     if (dl) { dst[n] = '.'; memcpy(dst + n + 1, s->cfg.domain, dl); n += 1u + dl; }
     dst[n] = 0;
+}
+
+/* ---- servers ---- */
+
+/* Character i of the asked name: name, then '.' and the search domain. */
+static char asked_char(const char *name, size_t n, const char *dom, size_t i) {
+    return i < n ? name[i] : i == n ? '.' : dom[i - n - 1u];
+}
+
+/* Length of the row domain rd (rl chars) if the asked name ends with it at a label boundary
+ * (ignoring case; rl 0 matches every name), else -1. */
+static int dom_match(const char *name, size_t n, const char *dom, size_t dl, const char *rd,
+                     size_t rl) {
+    size_t t = n + (dl ? 1u + dl : 0u), at, i;
+    if (rl > t) return -1;
+    at = t - rl;
+    if (rl && at && asked_char(name, n, dom, at - 1u) != '.') return -1;
+    for (i = 0; i < rl; i++)
+        if (lc(asked_char(name, n, dom, at + i)) != lc(rd[i])) return -1;
+    return (int)rl;
+}
+
+/* The servers for question q, in the order they are tried (see the top of this file); returns
+ * their number (0: no server at all). */
+static uint8_t dns_servers(const mt_stack *s, const mt_dns_q *q, mt_ip4 *out) {
+    const mt_dns *d = s->dns;
+    size_t n = strlen(q->name), dl = q_dom(s, q);
+    int len[MT_DNS_ROUTES + 1], m;
+    mt_ip4 ip[MT_DNS_ROUTES + 2];       /* the rows that match, then the default server */
+    uint8_t cnt = 0, i, j, k;
+    for (i = 0; i <= d->nroute; i++) {                 /* row 0: the default row */
+        mt_ip4 a = i ? d->route[i - 1u].server : s->cfg.dns;
+        if (!a || (!i && !dom_len(s))) continue;      /* a default row without a domain: last only */
+        m = i ? dom_match(q->name, n, s->cfg.domain, dl, d->route[i - 1u].domain,
+                          strlen(d->route[i - 1u].domain))
+              : dom_match(q->name, n, s->cfg.domain, dl, s->cfg.domain, dom_len(s));
+        if (m < 0) continue;
+        for (j = cnt; j > 0 && len[j - 1u] < m; j--) { len[j] = len[j - 1u]; ip[j] = ip[j - 1u]; }
+        len[j] = m; ip[j] = a; cnt++;                  /* stable insertion, longest first */
+    }
+    if (s->cfg.dns) ip[cnt++] = s->cfg.dns;            /* the default server last (deduped below) */
+    for (i = 0, k = 0; i < cnt; i++) {
+        for (j = 0; j < k && out[j] != ip[i]; j++) {}
+        if (j == k) out[k++] = ip[i];
+    }
+    return k;
+}
+
+/* 1 if a is a configured server (the default or a row). */
+static int dns_known(const mt_stack *s, mt_ip4 a) {
+    uint8_t i;
+    if (!a) return 0;
+    if (a == s->cfg.dns) return 1;
+    for (i = 0; i < s->dns->nroute; i++)
+        if (s->dns->route[i].server == a) return 1;
+    return 0;
 }
 
 /* ---- wire names ---- */
@@ -185,6 +246,9 @@ static uint16_t dns_next_id(mt_dns *d) {
 static int dns_send(mt_stack *s, mt_dns_q *q, uint32_t now) {
     uint8_t *w = s->txbuf + DNS_TXOFF, *e;
     size_t dl = q_dom(s, q);
+    mt_ip4 sv[MT_DNS_ROUTES + 2];
+    uint8_t ns = dns_servers(s, q, sv);
+    if (!ns) return MT_ERR_UNCONFIGURED;
     mt_wr16(w, q->id); mt_wr16(w + 2, 0x0100u);        /* RD */
     mt_wr16(w + 4, 1); mt_wr16(w + 6, 0); mt_wr16(w + 8, 0); mt_wr16(w + 10, 0);
     e = enc_labels(w + DNS_HDR, q->name, strlen(q->name));
@@ -192,7 +256,7 @@ static int dns_send(mt_stack *s, mt_dns_q *q, uint32_t now) {
     *e++ = 0;
     mt_wr16(e, q->qtype); mt_wr16(e + 2, 1);
     e += 4;
-    return mt_udp_send(s->dns->udp, s->cfg.dns, DNS_PORT, w, (uint16_t)(e - w), 1, now);
+    return mt_udp_send(s->dns->udp, sv[q->tries % ns], DNS_PORT, w, (uint16_t)(e - w), 1, now);
 }
 
 /* ---- cache ---- */
@@ -472,7 +536,7 @@ static int dns_rx(mt_stack *s, const mt_udp_dgram *g, dns_done *d) {
     mt_dns_q *q = NULL;
     mt_dns_status st;
     uint32_t ttl, i;
-    if (g->len < DNS_HDR || s->cfg.dns == 0 || g->src != s->cfg.dns || g->sport != DNS_PORT)
+    if (g->len < DNS_HDR || !dns_known(s, g->src) || g->sport != DNS_PORT)
         return 0;
     for (i = 0; i < MT_DNS_SLOTS; i++)
         if (dn->q[i].used && dn->q[i].id == mt_rd16(g->data)) { q = &dn->q[i]; break; }
@@ -623,7 +687,7 @@ int mt_dns_query(mt_stack *s, const char *name, mt_dns_qtype qt, mt_dns_result *
     /* Cache: exactly the FQDN the network query would ask first (name.domain for a dotless
      * name with a domain set, else the bare/absolute name). */
     if (qt == MT_DNS_Q_A && cache_lookup(s, name, n, dl, out, now)) return 0;
-    if (s->cfg.dns == 0) return -MT_DNS_NO_SERVER;
+    if (!s->cfg.dns && !s->dns->nroute) return -MT_DNS_NO_SERVER;
     return dns_launch(s, name, n, qt, out, cb, user, dl, now, NULL);
 }
 
@@ -637,7 +701,7 @@ int mt_dns_ptr(mt_stack *s, mt_ip4 addr, char *namebuf, uint16_t cap, mt_dns_ptr
     s->now = now;
     if (!namebuf || cap == 0) return -MT_DNS_BAD_NAME;
     if (cache_lookup_ptr(s, addr, namebuf, cap, now)) return 0;
-    if (s->cfg.dns == 0) return -MT_DNS_NO_SERVER;
+    if (!s->cfg.dns && !s->dns->nroute) return -MT_DNS_NO_SERVER;
     for (i = 0; i < MT_DNS_SLOTS; i++)                 /* the single scratch result is in use */
         if (dn->q[i].used && dn->q[i].pbuf) return -MT_DNS_BUSY;
     r = mt_dns_ptr_name(addr, nm);
@@ -656,6 +720,32 @@ void mt_dns_cancel(mt_stack *s, const void *target) {
             mt_dl_stale(s);
         }
     }
+}
+
+int mt_dns_set_routes(mt_stack *s, const mt_dns_route *r, int n) {
+    mt_dns *d = s->dns;
+    int i;
+    d->nroute = 0;
+    for (i = 0; r && i < n && d->nroute < MT_DNS_ROUTES; i++) {
+        mt_ip4 a = r[i].server;
+        size_t l = 0;
+        mt_dns_route *o = &d->route[d->nroute];
+        while (l < sizeof r[i].domain && r[i].domain[l]) l++;
+        if (l == sizeof r[i].domain) continue;
+        if (l && r[i].domain[l - 1u] == '.') l--;      /* "." -> "" (every name) */
+        if (!(a >= 0x01000000u && a < 0xE0000000u && (a >> 24) != 127u)) continue;
+        if (l && !name_ok(r[i].domain, l)) continue;
+        o->server = a;
+        memcpy(o->domain, r[i].domain, l);
+        memset(o->domain + l, 0, sizeof o->domain - l);
+        d->nroute++;
+    }
+    return d->nroute;
+}
+
+int mt_dns_get_routes(const mt_stack *s, mt_dns_route *r) {
+    if (r) memcpy(r, s->dns->route, s->dns->nroute * sizeof *r);
+    return s->dns->nroute;
 }
 
 void mt_dns_reseed(mt_stack *s, uint32_t a, uint32_t b) {

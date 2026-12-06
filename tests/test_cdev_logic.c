@@ -121,9 +121,10 @@ static int ditl_items(int lite, char items[][256], int cap) {
 static void ditl_both_variants(void) {
     static char full[32][256], lite[32][256], fl[400][256], ll[400][256];
     int nf = ditl_items(0, full, 32), nl = ditl_items(1, lite, 32), i, sf = 0, sl = 0, n;
-    T_EQ(nf, 18);
-    T_EQ(nl, 18);
-    for (i = 0; i < 17; i++) T_CHECK(strcmp(full[i], lite[i]) == 0);
+    T_EQ(nf, 21);                                      /* 1.2: slider, readout, More DNS appended */
+    T_EQ(nl, 21);
+    for (i = 0; i < 21; i++) if (i != 17) T_CHECK(strcmp(full[i], lite[i]) == 0);
+    T_CHECK(strstr(full[18], "Control") && strstr(full[20], "More DNS"));
     T_CHECK(strstr(full[17], "CheckBox") && strstr(full[17], "DHCP"));
     T_CHECK(strstr(lite[17], "StaticText") && strstr(lite[17], "MoofTCP Lite does not support DHCP."));
     n = rez_lines("mac/moof/moof.r", 0, fl, 400);
@@ -308,15 +309,16 @@ static void field_caps(void) {
 
 static void draft_round_trip(void) {
     CfeFields f, g;
-    uint8_t b[256];
-    uint32_t n;
+    uint8_t b[512];
+    uint32_t n, t;
     setf(&f, "10.0.0.2", "255.0.255.0", "10.0.0.1", "", "a-very.long_domain");
     f.log = 1;
     f.dhcp = 1;
     n = cdl_draft_encode(&f, b, sizeof b);
-    T_EQ(n, 1 + 1 + 8 + 1 + 11 + 1 + 8 + 1 + 0 + 1 + 18 + 1 + 1);
-    T_EQ(b[0], 3);                                     /* Plan 4: version 3, log + dhcp bytes */
-    T_EQ(b[n - 1], CFE_HAS_DHCP);                       /* MoofTCP Lite: the draft never carries DHCP */
+    T_EQ(n, 1 + 1 + 8 + 1 + 11 + 1 + 8 + 1 + 0 + 1 + 18 + 1 + 1 + 2 * CFE_ROWS);
+    T_EQ(b[0], 4);                                     /* 1.2: version 4, the rows last */
+    t = n - 2 * CFE_ROWS;                              /* just past the flag bytes */
+    T_EQ(b[t - 1], CFE_HAS_DHCP);                       /* MoofTCP Lite: the draft never carries DHCP */
     T_EQ(cdl_draft_decode(b, n, &g, 0), 0);
     T_EQ(g.log, 1);                                    /* the flag round-trips, default ignored */
     T_EQ(g.dhcp, CFE_HAS_DHCP);
@@ -325,32 +327,42 @@ static void draft_round_trip(void) {
     f.log = 0;
     f.dhcp = 0;
     n = cdl_draft_encode(&f, b, sizeof b);
+    t = n - 2 * CFE_ROWS;
     T_EQ(cdl_draft_decode(b, n, &g, 1), 0);
     T_EQ(g.log, 0);
     T_EQ(g.dhcp, 0);
     T_EQ(cdl_draft_encode(&f, b, 10), 0);               /* cap too small */
-    T_EQ(cdl_draft_encode(&f, b, n - 1), 0);            /* no room for the dhcp byte */
-    T_EQ(cdl_draft_decode(b, n - 1, &g, 0), -1);       /* truncated (dhcp byte missing) */
+    T_EQ(cdl_draft_encode(&f, b, t - 1), 0);            /* no room for the dhcp byte */
+    T_EQ(cdl_draft_encode(&f, b, n - 1), 0);            /* no room for the last row */
+    T_EQ(cdl_draft_decode(b, n - 1, &g, 0), -1);       /* truncated (last row missing) */
     T_EQ(g.ip[0], 0);
-    b[n - 1] = 1;                                      /* a full version's draft with DHCP on */
+    b[t - 1] = 1;                                      /* a full version's draft with DHCP on */
     T_EQ(cdl_draft_decode(b, n, &g, 0), 0);
     T_EQ(g.dhcp, CFE_HAS_DHCP);                        /* Lite: read as off */
-    b[n - 1] = 2;
+    b[t - 1] = 2;
     T_EQ(cdl_draft_decode(b, n, &g, 0), -1);           /* dhcp byte not 0/1 */
-    b[n - 1] = 0;
-    b[n - 2] = 2;
+    b[t - 1] = 0;
+    b[t - 2] = 2;
     T_EQ(cdl_draft_decode(b, n, &g, 0), -1);           /* log byte not 0/1 */
-    b[n - 2] = 0;
-    b[0] = 4;
+    b[t - 2] = 0;
+    b[0] = 5;
     T_EQ(cdl_draft_decode(b, n, &g, 0), -1);           /* foreign version */
-    b[0] = 3; b[1] = 16;                               /* field longer than its buffer */
+    b[0] = 4; b[1] = 16;                               /* field longer than its buffer */
     T_EQ(cdl_draft_decode(b, n, &g, 0), -1);
     T_EQ(cdl_draft_decode(NULL, 0, &g, 0), -1);
     setf(&f, "", "", "", "", "");
     n = cdl_draft_encode(&f, b, sizeof b);
-    T_EQ(n, 8);
+    T_EQ(n, 8 + 2 * CFE_ROWS);
     T_EQ(cdl_draft_decode(b, n, &g, 1), 0);
     T_EQ(cdl_fields_equal(&f, &g), 1);
+    /* a version 3 draft (no rows) decodes with empty rows */
+    {
+        static const uint8_t v3[] = { 3, 0, 0, 0, 0, 3,'l','a','n', 1, 0 };
+        T_EQ(cdl_draft_decode(v3, sizeof v3, &g, 0), 0);
+        T_EQ(g.log, 1);
+        T_EQ(g.rdom[0][0], 0);
+        T_CHECK(strcmp(g.domain, "lan") == 0);
+    }
     /* a version 2 draft (Task 11b: log byte, no dhcp byte) decodes with dhcp off */
     {
         static const uint8_t v2[] = { 2, 0, 0, 0, 0, 3,'l','a','n', 1 };
@@ -363,6 +375,78 @@ static void draft_round_trip(void) {
     setf(&f, "", "", "", "", "");
     g = f; g.dhcp = 1;
     T_EQ(cdl_fields_equal(&f, &g), 0);
+}
+
+
+/* 1.2: the More DNS rows ride in the draft and count as edits; their caps and messages. */
+static void draft_rows(void) {
+    CfeFields f, g;
+    uint8_t b[512];
+    uint32_t n;
+    CfeError e;
+    unsigned char ps[256];
+    setf(&f, "10.0.0.2", "", "", "", "");
+    strcpy(f.rdom[0], "corp.example.com"); strcpy(f.rsrv[0], "10.1.1.1");
+    strcpy(f.rdom[2], "bad domain");       strcpy(f.rsrv[2], "10.1.1");
+    n = cdl_draft_encode(&f, b, sizeof b);
+    T_CHECK(n > 0);
+    T_EQ(cdl_draft_decode(b, n, &g, 0), 0);
+    T_EQ(cdl_fields_equal(&f, &g), 1);                 /* invalid rows survive in the draft */
+    T_CHECK(strcmp(g.rdom[2], "bad domain") == 0);
+    g.rsrv[1][0] = '1'; g.rsrv[1][1] = 0;
+    T_EQ(cdl_fields_equal(&f, &g), 0);                 /* a row edit is an edit */
+    T_EQ(cdl_rows_equal(&f, &g), 0);
+    T_EQ(cdl_field_cap(CFE_F_RDOM(0)), 63);
+    T_EQ(cdl_field_cap(CFE_F_RSRV(2)), 15);
+    T_EQ(cdl_field_cap(CFE_F_RSRV(2) + 1), 0);
+    T_EQ(cfe_validate(&f, &e), CFE_E_RDOM);
+    T_EQ(e.field, CFE_F_RDOM(2));
+    cdl_problem_text(&f, CFE_E_RDOM, &e, ps);
+    T_CHECK(ps[0] > 10);
+    /* check keys of different rows differ */
+    {
+        CfeError e1 = { CFE_F_RSRV(0), CFE_E_RSRV }, e2 = { CFE_F_RSRV(2), CFE_E_RSRV };
+        T_CHECK(cdl_check_key(&f, CFE_E_RSRV, &e1) != cdl_check_key(&f, CFE_E_RSRV, &e2));
+    }
+}
+
+
+/* 1.2: the netmask slider. */
+static void slider_logic(void) {
+    CfeFields f;
+    char m[16];
+    unsigned char ps[64];
+    setf(&f, "192.168.1.7", "255.255.255.0", "", "", "");
+    T_EQ(cdl_mask_prefix(&f), 24);
+    strcpy(f.mask, "255.255.252.0"); T_EQ(cdl_mask_prefix(&f), 22);
+    strcpy(f.mask, "255.255.255.255"); T_EQ(cdl_mask_prefix(&f), 32);
+    strcpy(f.mask, "255.0.255.0"); T_EQ(cdl_mask_prefix(&f), 0);      /* not contiguous */
+    strcpy(f.mask, "255.255"); T_EQ(cdl_mask_prefix(&f), 0);
+    f.mask[0] = 0; T_EQ(cdl_mask_prefix(&f), 24);                      /* class C default */
+    strcpy(f.ip, "10.0.0.2"); T_EQ(cdl_mask_prefix(&f), 8);
+    strcpy(f.ip, "172.16.0.2"); T_EQ(cdl_mask_prefix(&f), 16);
+    strcpy(f.ip, "10.0"); T_EQ(cdl_mask_prefix(&f), 0);
+    f.ip[0] = 0; T_EQ(cdl_mask_prefix(&f), 0);
+    T_EQ(cdl_slider_value(0), CDL_PREFIX_MIN);
+    T_EQ(cdl_slider_value(32), CDL_PREFIX_MAX);
+    T_EQ(cdl_slider_value(17), 17);
+    T_EQ(cdl_slider_step(24, 20), 23); T_EQ(cdl_slider_step(24, 21), 25);
+    T_EQ(cdl_slider_step(24, 22), 20); T_EQ(cdl_slider_step(24, 23), 28);
+    T_EQ(cdl_slider_step(29, 23), CDL_PREFIX_MAX); T_EQ(cdl_slider_step(9, 22), CDL_PREFIX_MIN);
+    T_EQ(cdl_slider_step(24, 129), 24);                                /* thumb */
+    cdl_prefix_mask(24, m); T_CHECK(strcmp(m, "255.255.255.0") == 0);
+    cdl_prefix_mask(8, m); T_CHECK(strcmp(m, "255.0.0.0") == 0);
+    cdl_prefix_mask(30, m); T_CHECK(strcmp(m, "255.255.255.252") == 0);
+    cdl_prefix_mask(32, m); T_CHECK(strcmp(m, "255.255.255.255") == 0);
+    cdl_prefix_mask(19, m); T_CHECK(strcmp(m, "255.255.224.0") == 0);
+    { int p; for (p = CDL_PREFIX_MIN; p <= CDL_PREFIX_MAX; p++) {      /* round trip */
+        setf(&f, "10.0.0.2", "", "", "", "");
+        cdl_prefix_mask(p, f.mask);
+        T_EQ(cdl_mask_prefix(&f), p);
+    } }
+    cdl_prefix_label(24, ps); T_EQ(ps[0], 10); T_MEMEQ(ps + 1, "Prefix /24", 10);
+    cdl_prefix_label(0, ps); T_EQ(ps[0], 6);
+    cdl_note_text(0, ps); T_CHECK(ps[0] > 10);
 }
 
 /* Task 8 fix round 1 drafts (version 1, no flag byte) still decode; the flag is the default. */
@@ -506,4 +590,4 @@ static void units_view_from_dce(void) {
 
 T_MAIN(units_is_moof_matches_moof_r, units_find_ipp_fake_table, problem_text_messages,
        check_key_transitions, save_and_close_decisions, field_caps, draft_round_trip, pcat_caps_at_255,
-       draft_v1_decodes, load_saved_defaults, status_text_lines, units_view_from_dce, ditl_both_variants)
+       draft_v1_decodes, load_saved_defaults, status_text_lines, units_view_from_dce, ditl_both_variants, draft_rows, slider_logic)

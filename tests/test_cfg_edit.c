@@ -585,8 +585,86 @@ static void dhcp_mode_fields(void) {
 }
 #endif
 
+
+/* 1.2: the More DNS rows. */
+static void rows_validate_encode_decode(void) {
+    CfeFields f, g;
+    CfeError e;
+    uint8_t buf[512];
+    uint32_t n;
+    setf(&f, "192.168.1.7", "255.255.255.0", "192.168.1.1", "8.8.8.8", "lan");
+    T_EQ(cfe_validate(&f, &e), CFE_OK);
+    strcpy(f.rdom[1], "corp.example.com");
+    T_EQ(cfe_validate(&f, &e), CFE_E_RSRV); T_EQ(e.field, CFE_F_RSRV(1));   /* server missing */
+    T_EQ(cfe_validate_rows(&f, &e), CFE_E_RSRV); T_EQ(e.field, CFE_F_RSRV(1));
+    strcpy(f.ip, "x");                                 /* rows-only: the panel fields do not count */
+    T_EQ(cfe_validate_rows(&f, &e), CFE_E_RSRV);
+    strcpy(f.ip, "192.168.1.7");
+    strcpy(f.rsrv[1], "10.0.0.300");
+    T_EQ(cfe_validate(&f, &e), CFE_E_RSRV);
+    strcpy(f.rsrv[1], "127.0.0.1");
+    T_EQ(cfe_validate(&f, &e), CFE_E_ADDR_RESERVED); T_EQ(e.field, CFE_F_RSRV(1));
+    strcpy(f.rsrv[1], "10.0.0.53");
+    T_EQ(cfe_validate(&f, &e), CFE_OK);
+    strcpy(f.rsrv[2], "10.0.0.54");                    /* domain missing */
+    T_EQ(cfe_validate(&f, &e), CFE_E_RDOM); T_EQ(e.field, CFE_F_RDOM(2));
+    strcpy(f.rdom[2], ".example");
+    T_EQ(cfe_validate(&f, &e), CFE_E_RDOM);
+    strcpy(f.rdom[2], ".");                            /* every name */
+    T_EQ(cfe_validate(&f, &e), CFE_OK);
+    n = cfe_encode(&f, NULL, 0, buf, sizeof buf);
+    T_CHECK(n > 0);
+    T_EQ(cfe_decode(buf, n, &g), 0);
+    /* rows come back in order, the unused first row dropped */
+    T_CHECK(strcmp(g.rdom[0], "corp.example.com") == 0); T_CHECK(strcmp(g.rsrv[0], "10.0.0.53") == 0);
+    T_CHECK(strcmp(g.rdom[1], ".") == 0); T_CHECK(strcmp(g.rsrv[1], "10.0.0.54") == 0);
+    T_EQ(g.rdom[2][0], 0); T_EQ(g.rsrv[2][0], 0);
+    /* rows alone need an IP in manual mode, like the DNS field */
+    setf(&f, "", "", "", "", "");
+    strcpy(f.rdom[0], "lan"); strcpy(f.rsrv[0], "10.0.0.53");
+    T_EQ(cfe_validate(&f, &e), CFE_E_IP);
+    if (CFE_HAS_DHCP) { f.dhcp = 1; T_EQ(cfe_validate(&f, &e), CFE_OK); }
+    /* decode blanks a stored row the validator would refuse */
+    {
+        mt_ifconfig c; mt_dns_route r[2];
+        memset(&c, 0, sizeof c);
+        c.addr = 0xC0A80107u; c.mask = 0xFFFFFF00u;
+        memset(r, 0, sizeof r);
+        r[0].server = 0x7F000001u; strcpy(r[0].domain, "lan");
+        r[1].server = 0x0A000035u; strcpy(r[1].domain, "corp");
+        n = mt_cfg_build_keep(&c, 0, 0, r, 2, 0, NULL, 0, buf, sizeof buf);
+        T_EQ(cfe_decode(buf, n, &g), 0);
+        T_CHECK(strcmp(g.rdom[0], "corp") == 0);
+        T_EQ(g.rdom[1][0], 0);
+    }
+}
+
+static void rows_zero_count_kept(void) {
+    /* a row block of 0 rows followed by unknown bytes: a rewrite keeps the 0 count, so the unknown
+     * bytes never move into the count byte's place */
+    static const uint8_t prior[] = { 0,1, 0,0, 10,0,0,2, 255,0,0,0, 10,0,0,1, 0,0,0,0, 0,
+                                     0x01, 0x00, 0x09, 0xAA, 0xBB };
+    uint8_t buf[128];
+    CfeFields f;
+    uint32_t n;
+    T_EQ(cfe_decode(prior, sizeof prior, &f), 0);
+    n = cfe_encode(&f, prior, sizeof prior, buf, sizeof buf);
+    T_EQ(n, sizeof prior);
+    T_MEMEQ(buf, prior, sizeof prior);
+    /* rows cleared from a file that had one: the block stays, with a 0 count */
+    { static const uint8_t p1[] = { 0,1, 0,0, 10,0,0,2, 255,0,0,0, 10,0,0,1, 0,0,0,0, 0,
+                                    0x01, 0x01, 10,0,0,53, 3,'l','a','n', 0x09, 0xAA, 0xBB };
+      T_EQ(cfe_decode(p1, sizeof p1, &f), 0);
+      T_CHECK(strcmp(f.rdom[0], "lan") == 0);
+      f.rdom[0][0] = 0; f.rsrv[0][0] = 0;
+      n = cfe_encode(&f, p1, sizeof p1, buf, sizeof buf);
+      T_EQ(n, sizeof prior);
+      T_MEMEQ(buf, prior, sizeof prior); }
+}
+
 T_MAIN(parse_ip_table, parse_mask_table, format_round_trip, validate_empty_and_basic,
        validate_reserved_addresses, validate_host_bits, validate_ip_required,
        validate_gateway_offnet_warning, validate_domain, encode_decode_round_trip,
        encode_refuses_fatal_and_small_cap, encode_keeps_prior_mode_flags_tail, encode_rewrite_stable,
-       decode_blanks_invalid, parse_ip_idempotent_fuzz, log_flag_encode_decode, dhcp_mode_fields)
+       decode_blanks_invalid, parse_ip_idempotent_fuzz, log_flag_encode_decode, dhcp_mode_fields, rows_validate_encode_decode,
+       rows_zero_count_kept)

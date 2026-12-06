@@ -8,7 +8,7 @@
  *              cfe_decode (the saved settings; empty fields when there is no file or no usable
  *              resource) and the draft MCFD 128 (edits that could not be saved last time; shown
  *              instead of the saved values when present), show the status line.
- *   hitDev     "Keep a diagnostic log" checkbox (prefs flags bit 0; on by default for a new prefs file,
+ *   hitDev     "Diagnostic log" checkbox (1.0-1.1: "Keep a diagnostic log") (prefs flags bit 0; on by default for a new prefs file,
  *              Task 11b) and "Get the address by DHCP" (MCFG mode word 1, Plan 4): toggle, count
  *              as edits like the text fields. MoofTCP Lite (MT_NO_DHCP): item IT_DHCP is a static
  *              text saying there is no DHCP (moofcdev.r); f->dhcp stays 0 and nothing saves mode 1.
@@ -25,6 +25,10 @@
  *              the close, so there is no Cancel); invalid unsaved edits are kept as the draft with an
  *              alert saying so; a draft the user reverted is deleted. Then the state handle is freed.
  *   macDev     1 (runs on every machine; the 'mach' resource asks).
+ * 1.2: the netmask slider (a scroll bar under the mask field, kept in sync with the typed mask:
+ * cdl_mask_prefix / cdl_prefix_mask) and More DNS, a modal dialog (DLOG -4046) for the name servers
+ * by domain. The rows are not panel items: they live in st->cur (rdom/rsrv) and are merged into
+ * every read of the fields (read_all). The restart note moved into the check line (cdl_note_text).
  * Every write passes the existing MCFG bytes to cfe_encode so the mode word, flags byte and unknown
  * tail survive (ledger R3). The status line looks at the unit table only (mt_units.h; ruling P3:
  * the panel never opens .IPP or .ENET0); MoofTCP's status view (mt_view.h) is reached through the
@@ -66,7 +70,12 @@ enum { cdevGenErr = -1, cdevMemErr = 0, cdevResErr = 1, cdevUnset = 3 };
  * numItems items. Field item = IT_IP + (CFE_F_* - 1). */
 enum { IT_REVERT = 1, IT_IP, IT_MASK, IT_GW, IT_DNS, IT_DOMAIN,
        IT_L_IP, IT_L_MASK, IT_L_GW, IT_L_DNS, IT_L_DOMAIN, IT_STATUS, IT_CHECK, IT_NOTE, IT_VERSION,
-       IT_SAVE, IT_LOG, IT_DHCP /* Lite: the static text "MoofTCP Lite does not support DHCP." */ };
+       IT_SAVE, IT_LOG, IT_DHCP /* Lite: the static text "MoofTCP Lite does not support DHCP." */,
+       IT_SLIDER, IT_PREFIX, IT_MORE /* 1.2 */ };
+
+/* Items of the More DNS dialog (DLOG/DITL -4046). Row i: MD_DOM + 2i, MD_DOM + 2i + 1. */
+enum { MD_OK = 1, MD_CANCEL, MD_TEXT, MD_HDOM, MD_HSRV, MD_DOM, MD_CHECK = MD_DOM + 2 * CFE_ROWS };
+#define DLG_MOREDNS (-4046)
 
 /* Alerts (moofcdev.r). Fixed IDs in the cdev's own file: CPanelID is the Control Panel desk
  * accessory's own resource base (observed -15904 = 0xC1E0 in Snow, DRVR 15's owned range), not the
@@ -81,6 +90,10 @@ typedef struct {
                            * GetControlValue on item 19 of a 2-item list = address error), so close
                            * must never touch the dialog */
     short has_draft;
+    short note_draft;     /* the check line's note says the fields are a draft (until a Save) */
+    short shown_prefix;   /* what the slider readout shows (cdl_mask_prefix); -1 = force a redraw */
+    short slider_val;     /* the value we last gave the slider: a different value after a click
+                           * means the thumb was dragged */
     short check_pending;  /* a key or edit happened: re-check in the next nulDev */
     short shown_key;      /* cdl_check_key of what the check line shows; -1 = force a redraw */
     long status_at;       /* TickCount of the last status refresh */
@@ -88,8 +101,6 @@ typedef struct {
 } CdevState;
 
 #define PREFS_NAME ((ConstStringPtr)"\pMoofTCP Prefs")
-#define NOTE_NORMAL "Changes take effect after you restart."
-#define NOTE_DRAFT  "Kept from last time, not saved yet."
 
 static void zero(void *p, long n) {
     char *c = (char *)p;
@@ -134,7 +145,7 @@ static void get_text(DialogPtr d, short base, short it, char *out, int cap) {
     out[n] = 0;
 }
 
-/* The checkboxes: "Keep a diagnostic log" (Task 11b), "Get the address by DHCP" (Plan 4). */
+/* The checkboxes: "Diagnostic log" (Task 11b), "Get the address by DHCP" (Plan 4). */
 static ControlHandle box(DialogPtr d, short base, short it) {
     short type;
     Handle h;
@@ -146,7 +157,21 @@ static ControlHandle box(DialogPtr d, short base, short it) {
 /* The dialog still holds our items (count word of the item list = items - 1). */
 static int items_present(DialogPtr d, short base) {
     Handle il = ((DialogPeek)d)->items;
-    return il && *il && (**(short **)il) + 1 >= base + IT_DHCP;
+    return il && *il && (**(short **)il) + 1 >= base + IT_MORE;
+}
+
+/* The netmask slider and its readout show prefix p (0: the readout says only "Prefix", the
+ * slider stays). */
+static void show_prefix(DialogPtr d, short base, CdevState *st, int p) {
+    Str255 ps;
+    if (p == st->shown_prefix) return;
+    st->shown_prefix = (short)p;
+    if (p) {
+        st->slider_val = (short)cdl_slider_value(p);
+        SetControlValue(box(d, base, IT_SLIDER), st->slider_val);
+    }
+    cdl_prefix_label(p, ps);
+    set_ptext(d, base, IT_PREFIX, ps);
 }
 
 static void read_fields(DialogPtr d, short base, CfeFields *f) {
@@ -163,7 +188,28 @@ static void read_fields(DialogPtr d, short base, CfeFields *f) {
     get_text(d, base, IT_DOMAIN, f->domain, (int)sizeof f->domain);
 }
 
-static void show_fields(DialogPtr d, short base, const CfeFields *f) {
+/* The panel's fields plus the More DNS rows kept in the state. */
+static void read_all(DialogPtr d, short base, const CdevState *st, CfeFields *f) {
+    int i, k;
+    read_fields(d, base, f);
+    for (i = 0; i < CFE_ROWS; i++) {
+        for (k = 0; k < (int)sizeof f->rdom[i]; k++) f->rdom[i][k] = st->cur.rdom[i][k];
+        for (k = 0; k < (int)sizeof f->rsrv[i]; k++) f->rsrv[i][k] = st->cur.rsrv[i][k];
+    }
+}
+
+static void set_rows(CdevState *st, const CfeFields *f) {
+    int i, k;
+    for (i = 0; i < CFE_ROWS; i++) {
+        for (k = 0; k < (int)sizeof f->rdom[i]; k++) st->cur.rdom[i][k] = f->rdom[i][k];
+        for (k = 0; k < (int)sizeof f->rsrv[i]; k++) st->cur.rsrv[i][k] = f->rsrv[i][k];
+    }
+}
+
+static void show_fields(DialogPtr d, short base, CdevState *st, const CfeFields *f) {
+    set_rows(st, f);
+    st->shown_prefix = -1;
+    show_prefix(d, base, st, cdl_mask_prefix(f));
     set_text(d, base, IT_IP, f->ip);
     set_text(d, base, IT_MASK, f->mask);
     set_text(d, base, IT_GW, f->gw);
@@ -218,13 +264,92 @@ static void update_check(DialogPtr d, short base, CdevState *st) {
     CfeError e;
     Str255 ps;
     int rc, key;
-    read_fields(d, base, &f);
+    read_all(d, base, st, &f);
     rc = cfe_validate(&f, &e);
     key = cdl_check_key(&f, rc, &e);
+    if (!key) key = st->note_draft ? 2 : 1;                /* no problem: the note (keys of problems >= 32) */
     if (key == st->shown_key) return;
-    cdl_problem_text(&f, rc, &e, ps);
+    if (key < 32) cdl_note_text(st->note_draft, ps);
+    else cdl_problem_text(&f, rc, &e, ps);
     set_ptext(d, base, IT_CHECK, ps);
     st->shown_key = (short)key;
+}
+
+/* --- the netmask slider --- */
+
+/* A click in the slider (hitDev): the Dialog Manager has tracked it without an action procedure,
+ * so a thumb drag has already moved the value and an arrow or page click has not. A value other
+ * than the one we last set means a drag (the part under the mouse-down point is no guide then: the
+ * thumb has moved away from it); otherwise that part steps the value. No change (the thumb clicked
+ * in place, an arrow at its end) leaves the typed mask alone, even a /31 or /32 the slider cannot
+ * show. Otherwise the mask field follows and is selected, like a field the user typed. */
+static void slider_hit(DialogPtr d, short base, const EventRecord *ev, CdevState *st) {
+    ControlHandle c = box(d, base, IT_SLIDER);
+    Point pt = ev->where;
+    short now = GetControlValue(c);
+    char m[16];
+    int v;
+    GlobalToLocal(&pt);
+    v = now != st->slider_val ? now : cdl_slider_step(now, TestControl(c, pt));
+    if (v == st->slider_val) return;
+    st->slider_val = (short)v;
+    SetControlValue(c, (short)v);
+    cdl_prefix_mask(v, m);
+    set_text(d, base, IT_MASK, m);
+    SelectDialogItemText(d, (short)(base + IT_MASK), 0, 32767);
+    show_prefix(d, base, st, v);
+    st->check_pending = 1;
+}
+
+/* The typed mask (or the IP's class) moves the slider. */
+static void slider_follow(DialogPtr d, short base, CdevState *st) {
+    CfeFields f;
+    read_all(d, base, st, &f);
+    show_prefix(d, base, st, cdl_mask_prefix(&f));
+}
+
+/* --- More DNS --- */
+
+static void md_get(DialogPtr md, short it, char *out, int cap) { get_text(md, 0, it, out, cap); }
+
+/* The modal dialog. OK keeps the rows in the state (saved with Save, like any edit) after
+ * cfe_validate_rows; a refused row is named on the dialog's check line and selected. */
+static void more_dns(CdevState *st) {
+    DialogPtr md = GetNewDialog(DLG_MOREDNS, NULL, (WindowPtr)-1);
+    CfeFields f;
+    CfeError e;
+    Str255 ps;
+    short hit = 0;
+    int i;
+    if (!md) { SysBeep(5); return; }
+    SetPort(md);                                            /* set_text invalidates in the current port */
+    for (i = 0; i < CFE_ROWS; i++) {
+        set_text(md, 0, (short)(MD_DOM + 2 * i), st->cur.rdom[i]);
+        set_text(md, 0, (short)(MD_DOM + 2 * i + 1), st->cur.rsrv[i]);
+    }
+    SelectDialogItemText(md, MD_DOM, 0, 32767);
+    ShowWindow(md);
+    for (;;) {
+        ModalDialog(NULL, &hit);
+        if (hit == MD_CANCEL) break;
+        if (hit != MD_OK) continue;
+        f = st->cur;
+        for (i = 0; i < CFE_ROWS; i++) {
+            md_get(md, (short)(MD_DOM + 2 * i), f.rdom[i], (int)sizeof f.rdom[i]);
+            md_get(md, (short)(MD_DOM + 2 * i + 1), f.rsrv[i], (int)sizeof f.rsrv[i]);
+        }
+        if (cfe_validate_rows(&f, &e) == CFE_OK) {
+            set_rows(st, &f);
+            st->check_pending = 1;
+            break;
+        }
+        cdl_problem_text(&f, e.code, &e, ps);
+        set_ptext(md, 0, MD_CHECK, ps);
+        i = cfe_field_row(e.field);
+        if (i >= 0) SelectDialogItemText(md, (short)(MD_DOM + 2 * i + (e.field == CFE_F_RSRV(i))), 0, 32767);
+        SysBeep(5);
+    }
+    DisposeDialog(md);
 }
 
 /* --- the prefs file --- */
@@ -458,7 +583,7 @@ static int save_now(const CdevArgs *a, CdevState *st) {
     Str255 ps;
     const char *why;
     int rc;
-    read_fields(d, base, &f);
+    read_all(d, base, st, &f);
     rc = cfe_validate(&f, &e);
     switch (cdl_save_action(rc)) {
     case CDL_SAVE_REFUSE:
@@ -481,7 +606,7 @@ static int save_now(const CdevArgs *a, CdevState *st) {
     }
     st->saved = f;
     st->has_draft = 0;
-    set_text(d, base, IT_NOTE, NOTE_NORMAL);
+    st->note_draft = 0;
     set_text(d, base, IT_CHECK, "Saved. Restart to use the new settings.");
     st->shown_key = -1;
     return 1;
@@ -586,9 +711,10 @@ static long dispatch(const CdevArgs *a) {
         st = (CdevState *)*sh;
         zero(st, sizeof *st);
         st->shown_key = -1;
+        st->slider_val = GetControlValue(box(d, base, IT_SLIDER));   /* the CNTL's value until a mask shows */
         st->has_draft = (short)load_prefs(&st->saved, &st->draft);
-        show_fields(d, base, st->has_draft ? &st->draft : &st->saved);
-        if (st->has_draft) set_text(d, base, IT_NOTE, NOTE_DRAFT);
+        show_fields(d, base, st, st->has_draft ? &st->draft : &st->saved);
+        st->note_draft = st->has_draft;
         show_status(d, base, st, 1);
         update_check(d, base, st);
         SelectDialogItemText(d, (short)(base + IT_IP), 0, 32767);
@@ -603,7 +729,7 @@ static long dispatch(const CdevArgs *a) {
     switch (a->message) {
     case hitDev:
         if (a->item - base == IT_REVERT) {
-            show_fields(d, base, &st->saved);
+            show_fields(d, base, st, &st->saved);
             SelectDialogItemText(d, (short)(base + IT_IP), 0, 32767);
             st->check_pending = 1;
         } else if (a->item - base == IT_SAVE) {
@@ -612,6 +738,11 @@ static long dispatch(const CdevArgs *a) {
             ControlHandle c = box(d, base, (short)(a->item - base));
             SetControlValue(c, GetControlValue(c) ? 0 : 1);
             st->check_pending = 1;
+        } else if (a->item - base == IT_SLIDER) {
+            slider_hit(d, base, ev, st);
+        } else if (a->item - base == IT_MORE) {
+            more_dns(st);
+            SetPort((GrafPtr)d);
         }
         break;
     case keyEvtDev:
@@ -633,6 +764,7 @@ static long dispatch(const CdevArgs *a) {
         if (st->check_pending) {
             st->check_pending = 0;
             update_check(d, base, st);
+            slider_follow(d, base, st);
         }
         if ((unsigned long)(TickCount() - st->status_at) >= 60ul) show_status(d, base, st, 0);
         break;

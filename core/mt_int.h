@@ -286,6 +286,8 @@ typedef struct {
     uint32_t rnd;                /* xorshift32 state for query IDs */
     mt_dns_q q[MT_DNS_SLOTS];
     char pname[MT_DNS_NAMELEN + 1];   /* scratch name of the one reverse lookup in flight */
+    mt_dns_route route[MT_DNS_ROUTES];   /* mt_dns_set_routes; domain "" = every name */
+    uint8_t nroute;
     uint8_t rx[MT_DNS_RXBUF];
 } mt_dns;
 void mt_dns_timers(mt_stack *s, uint32_t now);

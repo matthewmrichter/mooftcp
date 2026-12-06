@@ -984,6 +984,17 @@ static void fuzz_step(uint8_t *f) {
         if (rn(4) == 0) c2.domain[0] = 0;
         mt_set_config(g.s, &c2);
     }
+    if (rn(300) == 0) {                                     /* 1.2: name servers by domain, mid-query */
+        static const char *doms[] = { "example.com", ".", "com", "in-addr.arpa", "", "bad name" };
+        mt_dns_route r[MT_DNS_ROUTES + 1];
+        int k, n = (int)rn(MT_DNS_ROUTES + 2);
+        memset(r, 0, sizeof r);
+        for (k = 0; k < n; k++) {
+            r[k].server = rn(3) == 0 ? GW : rn(2) ? PEER : (mt_ip4)rnd();
+            strcpy(r[k].domain, doms[rn(6)]);
+        }
+        T_CHECK(mt_dns_set_routes(g.s, r, n) <= MT_DNS_ROUTES);
+    }
     if (rn(500) == 0) { mt_logrec lr[16]; mt_log_read(g.s, lr, 16); }
     check_invariants();
     check_cancelled();
