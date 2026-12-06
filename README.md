@@ -41,11 +41,6 @@ BlueSCSI it is hungry for memory and awkward to set up. MoofTCP aims, in this or
 - **A portable core.** The TCP/IP stack in `core/` has no `malloc` and no global state, and is tested on the
   desktop with sanitizers and fuzzers.
 
-## Versions
-
-The download on the [Releases](../../releases) page is 1.0, and the version badge and file names below are for
-1.0. 1.1rc1 is a release candidate. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
-
 ## Screenshots
 
 | Installer                                   | More DNS                                          | MoofTCP Lite panel                            |
