@@ -48,6 +48,10 @@ With the DaynaPORT driver the gain is small, because MoofTCP leaves DaynaPORT's 
 54.9 ms with MoofTCP 1.1 against 57.6 ms with 1.0 (two blocks on 2026-11-14; the 1.0 figure is from an earlier
 session with different Wi-Fi settings, so this is not a clean comparison).
 
+Against stock MacTCP with the DaynaPORT driver in the same session (3 blocks, medians): MacTCP still answers faster
+(echo 33.6 ms, terminal burst 109.1 ms) and usually sends faster, though its send figures varied widely that day;
+MoofTCP 1.1 with MoofPort receives faster (MacTCP 45.5 KB/s).
+
 ### Changed
 
 - A shorter path through every MacTCP call and every packet: less work per call, per timer tick and per frame.
