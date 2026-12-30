@@ -67,6 +67,7 @@ static void release_vers(char *out, size_t cap)
 {
     static const unsigned char fname[] = "\pMoofTCP";
     HParamBlockRec vp;
+    CInfoPBRec ci;
     FCBPBRec fp;
     Str255 nm, path;
     short vref, res;
@@ -95,8 +96,18 @@ static void release_vers(char *out, size_t cap)
             was_open = 1;
     }
     if (path[0] == 0 || path[0] > 27 + 1) return;
-    memcpy(path + 1 + path[0], ":System Folder:MoofTCP", 22);   /* OpenResFile: no OpenRFPerm trap before System 7 */
-    path[0] = (unsigned char)(path[0] + 22);
+    memset(&ci, 0, sizeof ci);      /* the folder's own name (it need not be "System Folder"), in the root directory (2) */
+    nm[0] = 0;
+    ci.dirInfo.ioNamePtr = nm;
+    ci.dirInfo.ioVRefNum = vref;
+    ci.dirInfo.ioFDirIndex = -1;
+    ci.dirInfo.ioDrDirID = dir;
+    if (PBGetCatInfoSync(&ci) != noErr || ci.dirInfo.ioDrParID != 2 || nm[0] > 31) return;
+    path[++path[0]] = ':';
+    memcpy(path + 1 + path[0], nm + 1, nm[0]);
+    path[0] = (unsigned char)(path[0] + nm[0]);
+    memcpy(path + 1 + path[0], ":MoofTCP", 8);               /* OpenResFile: no OpenRFPerm trap before System 7 */
+    path[0] = (unsigned char)(path[0] + 8);
     res = OpenResFile(path);
     if (res < 0) return;
     h = Get1Resource('vers', 1);
