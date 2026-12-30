@@ -11,7 +11,9 @@
  * INST_E_ARG for an entry whose name has no NUL within its 32 bytes). `name` is a NUL-terminated
  * HFS name of 1..31 bytes (copy a Pascal string with its length byte, then add the NUL).
  *
- * Paths (InstOp.from/.to): ":System Folder:name" and ":System Folder:MacTCP (Disabled):name".
+ * Paths (InstOp.from/.to): ":System Folder:name", ":System Folder:MacTCP (Disabled):name", and for the
+ * MacTCP set ":System Folder:Control Panels:name" and ":System Folder:Preferences:name" (symbolic: the
+ * executor maps them to the folders' directory IDs, whatever they are called on disk).
  * The longest possible is 64 characters; INST_PATH_MAX is 72 (compile-time checked in inst_plan.c),
  * and the planner returns INST_E_PATH instead of ever truncating or overflowing.
  *
@@ -22,6 +24,10 @@
  * The MacTCP set (matched by name AND type/creator, never by name alone; a file named "MacTCP"
  * whose type/creator differ is NOT touched, and neither is a folder of that name):
  *     MacTCP        cdev/ztcp      MacTCP DNR   cdev/mtcp      MacTCP Prep   mtpp/mtcp
+ * On System 7 they are spread out (MacTCP in Control Panels, MacTCP Prep in Preferences, MacTCP DNR in
+ * the System Folder itself), so the snapshot of the System Folder also holds the set's files found in
+ * those two folders, tagged with `where`; the manifest records the folder and Remove puts each file
+ * back there. The same set file in two folders at once is BLOCKED_TWICE: only one could be parked.
  * The planner NEVER deletes or edits a MacTCP file: it only MOVES it into 'MacTCP (Disabled)' (a
  * folder inside the System Folder, created if missing) and back. NOTE: MoofTCP's own interim dev
  * file was also called "MacTCP" (cdev/ztcp); it is indistinguishable from the real one, so the
@@ -122,6 +128,8 @@
 
 #define INST_SYSFOLDER   "System Folder"
 #define INST_DISABLED    "MacTCP (Disabled)"
+#define INST_CPANELS     "Control Panels"          /* System 7 only */
+#define INST_PREFSDIR    "Preferences"             /* System 7 only */
 #define INST_MOOF_NAME   "MoofTCP"
 #define INST_MOOF_TMP    "MoofTCP.tmp"
 #define INST_PREFS_NAME  "MoofTCP Prefs"
@@ -140,6 +148,10 @@
 #define INST_VAR_FULL 0
 #define INST_VAR_LITE 1
 
+/* Where a System Folder entry was found (InstEntry.where). Only MacTCP set files are ever listed from
+ * the two System 7 folders. */
+enum { INST_IN_SYS = 0, INST_IN_CPANELS, INST_IN_PREFS, INST_NWHERE };
+
 /* One directory entry of a snapshot. `vers` is the packed version of the file's 'vers' 1 resource
  * (0 = unknown or none) and `variant` its INST_VAR_*; both are only read for the MoofTCP file. */
 typedef struct {
@@ -148,6 +160,7 @@ typedef struct {
     uint8_t locked, is_dir;
     uint32_t vers;
     uint8_t variant;
+    uint8_t where;                /* INST_IN_* */
 } InstEntry;
 
 typedef enum {
@@ -167,8 +180,9 @@ typedef enum {
     INST_REMOVED_NO_MACTCP,       /* remove: MoofTCP gone, nothing to restore */
     INST_BLOCKED_LOCKED,          /* a file that must move, be replaced or deleted is locked: 0 ops */
     INST_BLOCKED_COLLISION,       /* a same-named file is in the way (see below): 0 ops */
-    INST_SWITCHED                 /* install: the same version of the OTHER variant was replaced (after UPGRADED,
+    INST_SWITCHED,                /* install: the same version of the OTHER variant was replaced (after UPGRADED,
                                    * before PARKED in precedence) */
+    INST_BLOCKED_TWICE            /* install: the same MacTCP file is in two folders (System 7): 0 ops */
 } InstMsg;
 /* COLLISION, install: a trio name already exists inside 'MacTCP (Disabled)' (it could be anything;
  * with the file also in the System Folder it is not ours), 'MacTCP (Disabled)' needed but a plain
@@ -191,12 +205,14 @@ typedef struct {
  * written) or INST_E_CAP when `cap` is too small. The decoder is strict: a missing TAB, extra TAB,
  * empty or bad field, a last line without CR (a truncated write), or more than INST_MAN_MAX lines
  * return INST_E_MANIFEST, and so does empty text (a file truncated to nothing; the planner never writes an empty manifest). Returns the entry count. The codec is generic; the PLANNER only accepts
- * entries naming one of the three MacTCP files with folder "System Folder". */
+ * entries naming one of the three MacTCP files with folder "System Folder", "Control Panels" or
+ * "Preferences". */
 int inst_manifest_encode(const InstManifest *m, char *buf, size_t cap);
 int inst_manifest_decode(const char *text, size_t len, InstManifest *m);
 
 /* Plan an install.
- *   sys, nsys            entries of the System Folder (files and folders)
+ *   sys, nsys            entries of the System Folder (files and folders), and the MacTCP set files of
+ *                        Control Panels and Preferences (System 7)
  *   disabled, ndisabled  entries of 'MacTCP (Disabled)'; ndisabled < 0 = the folder does not exist
  *   moof_vers            packed 'vers' of the MoofTCP file being installed; an installed MoofTCP
  *                        with a smaller vers (including 0 = unknown) is replaced, an equal or
@@ -224,8 +240,9 @@ int inst_plan_install(const InstEntry *sys, int nsys, const InstEntry *disabled,
                       char *blocker, InstManifest *man_out);
 
 /* Plan a Remove. Same snapshot arguments. `man` is the decoded manifest, or NULL when the manifest
- * is unreadable or absent. The manifest is NOT trusted: only entries naming one of the three
- * MacTCP files (case-folded) with folder "System Folder" are accepted; any other entry (a foreign
+ * is unreadable or absent (the caller has turned folders this system lacks into "System Folder").
+ * The manifest is NOT trusted: only entries naming one of the three
+ * MacTCP files (case-folded) with one of the three folders above are accepted; any other entry (a foreign
  * name, another folder, ':' or '..' tricks, the manifest's own name) makes the call return
  * INST_E_MANIFEST and the executor must call again with man = NULL. An accepted entry is restored
  * only if the file is in the Disabled folder with the set's type/creator; otherwise it is skipped

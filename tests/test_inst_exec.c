@@ -207,7 +207,9 @@ static int f_volinfo(void *c, long *fb, int *locked) { Fake *f = c; *fb = f->fre
 
 static InstFs mkfs(Fake *f) {
     InstFs fs;
+    int cp = fk_find(f, SYSD, INST_CPANELS), pr = fk_find(f, SYSD, INST_PREFSDIR);   /* System 7 states have both */
     fs.ctx = f; fs.sysdir = SYSD;
+    fs.cpdir = cp >= 0 ? f->n[cp].id : 0; fs.prefdir = pr >= 0 ? f->n[pr].id : 0;
     fs.list = f_list; fs.info = f_info; fs.mkdir = f_mkdir; fs.create = f_create; fs.setinfo = f_setinfo;
     fs.write = f_write; fs.read = f_read; fs.del = f_del; fs.rename = f_rename; fs.move = f_move;
     fs.flush = f_flush; fs.volinfo = f_volinfo;
@@ -298,6 +300,18 @@ static void trio3(Fake *f) {
     i = addn(f, SYSD, "MacTCP DNR", CDEV, MTCP, 0); f->n[i].flags = 0x0100; fillforks(&f->n[i], 2, 10, 700);
     i = addn(f, SYSD, "MacTCP Prep", MTPP, MTCP, 0); f->n[i].flags = 0x0000; fillforks(&f->n[i], 3, 64, 0);
 }
+static long sub_id(Fake *f, const char *name) {
+    int i = fk_find(f, SYSD, name);
+    return i >= 0 ? f->n[i].id : -1;
+}
+/* System 7's folders; the MacTCP files of trio3, if there, go where MacTCP 2.1 keeps them on 7.1 */
+static void sys7(Fake *f) {
+    int i;
+    addn(f, SYSD, INST_CPANELS, 0, 0, 1); addn(f, SYSD, INST_PREFSDIR, 0, 0, 1);
+    addn(f, sub_id(f, INST_CPANELS), "Memory", CDEV, INST_FCC('m', 'm', 'r', 'y'), 0);
+    if ((i = fk_find(f, SYSD, "MacTCP")) >= 0) f->n[i].parent = sub_id(f, INST_CPANELS);
+    if ((i = fk_find(f, SYSD, "MacTCP Prep")) >= 0) f->n[i].parent = sub_id(f, INST_PREFSDIR);
+}
 static void oldmoof(Fake *f, uint32_t v) {
     int i = addn(f, SYSD, "MoofTCP", CDEV, ZTCP, 0);
     f->n[i].flags = 0x2100;
@@ -363,9 +377,10 @@ static void dump(const Fake *f) {
     }
     fprintf(stderr, "--\n");
 }
-static int providers(Fake *f) {     /* loadable cdev/ztcp in the System Folder (System 6 runs every cdev's INIT) */
-    int i, n = 0;
-    for (i = 0; i < NN; i++) if (f->n[i].used && f->n[i].parent == SYSD && f->n[i].type == CDEV && f->n[i].creator == ZTCP) n++;
+static int providers(Fake *f) {     /* loadable cdev/ztcp in the System Folder or Control Panels (every cdev's INIT runs) */
+    int i, n = 0, cp = fk_find(f, SYSD, INST_CPANELS);
+    long cpid = cp >= 0 ? f->n[cp].id : SYSD;
+    for (i = 0; i < NN; i++) if (f->n[i].used && (f->n[i].parent == SYSD || f->n[i].parent == cpid) && f->n[i].type == CDEV && f->n[i].creator == ZTCP) n++;
     return n;
 }
 static int moof_complete(Fake *f) {
@@ -445,6 +460,44 @@ static void twice(void) {
     T_CHECK(same(&F0, &F, 0));
 }
 
+/* System 7: MacTCP in Control Panels, its Prep in Preferences, its DNR in the System Folder */
+static void sys7_install_remove(void) {
+    InstManifest m; long d; int i;
+    payload_init(); base(&F0); trio3(&F0); sys7(&F0); F = F0;
+    T_EQ(providers(&F), 1);
+    T_EQ(run_install(&F, 0), INST_X_OK);
+    T_EQ(R.msg, INST_INSTALLED_PARKED_MACTCP); T_EQ(R.moves, 3); T_EQ(R.sys7, 1);
+    T_EQ(mesg(), 1);
+    T_CHECK(strstr(msg, "open MoofTCP in the System Folder") != NULL);
+    T_CHECK(moof_complete(&F)); T_EQ(providers(&F), 1);
+    d = dis_id(&F);
+    T_CHECK(fk_find(&F, d, "MacTCP") >= 0 && fk_find(&F, d, "MacTCP DNR") >= 0 && fk_find(&F, d, "MacTCP Prep") >= 0);
+    i = fk_find(&F, d, INST_MANIFEST_NAME);
+    T_EQ(inst_manifest_decode((const char *)F.n[i].d, (size_t)F.n[i].dl, &m), 3);
+    for (i = 0; i < m.n; i++)
+        T_CHECK(!strcmp(m.e[i].folder, !strcmp(m.e[i].name, "MacTCP") ? INST_CPANELS :
+                                       !strcmp(m.e[i].name, "MacTCP Prep") ? INST_PREFSDIR : INST_SYSFOLDER));
+    G = F;
+    T_EQ(run_remove(&F, 0), INST_X_OK);
+    T_EQ(R.msg, INST_REMOVED_RESTORED); T_EQ(R.man_retried, 0);
+    T_CHECK(same(&F0, &F, 0)); T_EQ(F.trio_opened, 0);
+    /* a new MacTCP in Control Panels blocks Remove */
+    F = G; addn(&F, sub_id(&F, INST_CPANELS), "MacTCP", CDEV, ZTCP, 0); F.mut = 0;
+    T_EQ(run_remove(&F, 0), INST_X_OK); T_EQ(R.msg, INST_BLOCKED_COLLISION); T_EQ(F.mut, 0);
+    /* parked under System 7, removed under System 6: everything goes to the System Folder */
+    F = G;
+    F.n[fk_find(&F, sub_id(&F, INST_CPANELS), "Memory")].used = 0;
+    F.n[fk_find(&F, SYSD, INST_CPANELS)].used = 0; F.n[fk_find(&F, SYSD, INST_PREFSDIR)].used = 0;
+    T_EQ(run_remove(&F, 0), INST_X_OK);
+    T_EQ(R.msg, INST_REMOVED_RESTORED); T_EQ(R.man_retried, 0);
+    T_CHECK(fk_find(&F, SYSD, "MacTCP") >= 0 && fk_find(&F, SYSD, "MacTCP Prep") >= 0 && fk_find(&F, SYSD, "MacTCP DNR") >= 0);
+    /* MacTCP in both folders: nothing is done */
+    F = F0; addn(&F, SYSD, "MacTCP", CDEV, ZTCP, 0);
+    T_EQ(run_install(&F, 0), INST_X_OK); T_EQ(R.msg, INST_BLOCKED_TWICE); T_EQ(F.mut, 0);
+    T_EQ(mesg(), 0);
+    T_CHECK(strstr(msg, "two files named \"MacTCP\"") != NULL);
+}
+
 /* From state `p` (orig = o): Remove restores o; Install completes, then Remove restores o. */
 static Fake E;
 static void recover(const Fake *o0, const Fake *p, const char *tag, long k) {
@@ -473,13 +526,14 @@ static void setup(int variant) {    /* starting states for the injection runs */
     if (variant & 2) oldmoof(&F0, 0x01000000u);
     if (variant & 4) { addn(&F0, SYSD, INST_DISABLED, 0, 0, 1); addn(&F0, dis_id(&F0), "Notes", TEXT, TEXT, 0); }
     if (variant & 8) addn(&F0, SYSD, INST_PREFS_NAME, PREF, ZTCP, 0);
+    if (variant & 16) sys7(&F0);
 }
 
 static void fail_every_install_change(void) {
     static const int errs[4] = { INST_OS_IO, INST_OS_DSKFUL, INST_OS_FBSY, INST_OS_FLCKD };
     int v, e, part, runs = 0;
     long k, total;
-    for (v = 0; v < 16; v++) {
+    for (v = 0; v < 32; v++) {
         setup(v);
         F = F0;
         T_EQ(run_install(&F, 0), INST_X_OK);
@@ -508,7 +562,7 @@ static void fail_every_remove_change(void) {
     int v, part, runs = 0;
     long k, total;
     Fake inst;
-    for (v = 0; v < 16; v++) {
+    for (v = 0; v < 32; v++) {
         setup(v);
         F = F0;
         T_EQ(run_install(&F, 0), INST_X_OK);
@@ -536,7 +590,7 @@ static void stop_after_every_count(void) {
     int v, runs = 0;
     long k, total;
     Fake inst;
-    for (v = 0; v < 16; v++) {
+    for (v = 0; v < 32; v++) {
         setup(v);
         F = F0;
         T_EQ(run_install(&F, 0), INST_X_OK);
@@ -899,21 +953,21 @@ static void promote_manifest_tmp(void) {
 static void message_lengths(void) {
     static const InstMsg msgs[] = { INST_ALREADY_INSTALLED, INST_NOTHING_TO_REMOVE, INST_INSTALLED_PARKED_MACTCP,
         INST_INSTALLED_NO_MACTCP, INST_UPGRADED, INST_REMOVED_RESTORED, INST_REMOVED_NO_MACTCP, INST_BLOCKED_LOCKED,
-        INST_BLOCKED_COLLISION, INST_SWITCHED };
+        INST_BLOCKED_COLLISION, INST_SWITCHED, INST_BLOCKED_TWICE };
     static const int errs[] = { INST_OS_FBSY, INST_OS_FLCKD, INST_OS_DSKFUL, INST_OS_VLCKD, INST_OS_FNF, -32768, 0 };
     static char big[1024];
     char small[16];
     int s, m, e, k, rem, var, longest = 0;
     for (s = INST_X_OK; s <= INST_X_REFUSED; s++)
-        for (m = 0; m < 10; m++)
+        for (m = 0; m < 11; m++)
             for (e = 0; e < 7; e++)
                 for (k = 0; k < 8; k++)
                     for (rem = 0; rem < 2; rem++)
-                        for (var = 0; var < 8; var++) {
+                        for (var = 0; var < 16; var++) {
                             memset(&R, 0, sizeof R);
                             R.status = s; R.msg = msgs[m]; R.oserr = errs[e]; R.op_kind = (InstOpKind)k; R.remove = rem;
                             R.op_index = 11; R.nops = 12; R.done = 3; R.mutations = 2147483647L; R.moves = 3; R.plan_rc = -32768;
-                            R.variant = var & 1; R.old_variant = (var >> 1) & 1; R.prefs = var >> 2; R.had = 1;
+                            R.variant = var & 1; R.old_variant = (var >> 1) & 1; R.prefs = (var >> 2) & 1; R.sys7 = var >> 3; R.had = 1;
                             R.vers = VNEW; R.old_vers = (var & 2) ? VNEW : 0x09999999u;
                             strcpy(R.old_vstr, "123456789012345");
                             strcpy(R.blocker, "0123456789012345678901234567890");
@@ -1005,7 +1059,7 @@ static void switch_fail_every_change(void) {
     InstPayload from, to;
     int v, a, e, part, runs = 0;
     long k, total;
-    for (v = 0; v < 16; v++)
+    for (v = 0; v < 32; v++)
         for (a = 0; a < 2; a++) {
             setup(v); payloads_init();
             from = a ? PLL : PLF; to = a ? PLF : PLL;
@@ -1046,4 +1100,4 @@ T_MAIN(install_remove_identical, absent_trio, twice, fail_every_install_change, 
        stop_after_every_count, open_file_47, locked_paths, retry_with_null, upgrade_and_versions,
        stale_snapshot_changed, collision_messages, prechecks, fork_vers_parser, big_folders,
        promote_manifest_tmp, message_lengths, hostile_ops_refused, vers_big_map, variant_install_switch,
-       switch_fail_every_change)
+       switch_fail_every_change, sys7_install_remove)

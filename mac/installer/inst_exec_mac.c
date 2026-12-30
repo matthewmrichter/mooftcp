@@ -1,5 +1,5 @@
 /* inst_exec_mac.c - the real InstFs table (Plan 3 Task 10): HFS parameter-block calls only, the set
- * System 6.0.8 has (no FSSpec, FindFolder or FSp* calls): PBGetCatInfo, PBDirCreate, PBHCreate,
+ * System 6.0.8 has (no FSSpec or FSp* calls; FindFolder only on System 7): PBGetCatInfo, PBDirCreate, PBHCreate,
  * PBHGetFInfo/PBHSetFInfo, PBHOpen/PBHOpenRF + PBRead/PBWrite/PBSetEOF/PBClose, PBHDelete, PBHRename,
  * PBCatMove, PBFlushVol, PBHGetVInfo. Every call names its folder by directory ID; the volume is
  * the startup disk.
@@ -18,6 +18,7 @@
 
 #pragma GCC diagnostic ignored "-Warray-bounds"
 #define LM_BOOTDRIVE (*(volatile short *)0x210)
+#define LM_SYSVERSION (*(volatile unsigned short *)0x15A)
 
 static short vref_of(void *c) { return ((InstMacCtx *)c)->vref; }
 
@@ -231,6 +232,15 @@ static int m_volinfo(void *c, long *free_bytes, int *locked) {
     return 0;
 }
 
+/* A special folder of the startup disk, or 0. FindFolder's trap exists from System 7 on. */
+static long special(short vref, OSType kind) {
+    short v = 0;
+    long dir = 0;
+    if (LM_SYSVERSION < 0x0700) return 0;
+    if (FindFolder(vref, kind, false, &v, &dir) != noErr || v != vref) return 0;
+    return dir;
+}
+
 int inst_mac_fs(InstFs *fs, InstMacCtx *c) {
     HParamBlockRec pb;
     int rc;
@@ -243,6 +253,8 @@ int inst_mac_fs(InstFs *fs, InstMacCtx *c) {
     c->vref = pb.volumeParam.ioVRefNum;
     fs->ctx = c;
     fs->sysdir = pb.volumeParam.ioVFndrInfo[0];
+    fs->cpdir = special(c->vref, kControlPanelFolderType);
+    fs->prefdir = special(c->vref, kPreferencesFolderType);
     fs->list = m_list; fs->info = m_info; fs->mkdir = m_mkdir; fs->create = m_create;
     fs->setinfo = m_setinfo; fs->write = m_write; fs->read = m_read; fs->del = m_del;
     fs->rename = m_rename; fs->move = m_move; fs->flush = m_flush; fs->volinfo = m_volinfo;

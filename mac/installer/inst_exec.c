@@ -164,6 +164,13 @@ static const char *const sys_names[] = { "MacTCP", "MacTCP DNR", "MacTCP Prep", 
                                          INST_PREFS_NAME, INST_DISABLED, NULL };
 static const char *const dis_names[] = { "MacTCP", "MacTCP DNR", "MacTCP Prep", INST_MANIFEST_NAME,
                                          INST_MANIFEST_TMP, NULL };
+static const char *const trio_names[] = { "MacTCP", "MacTCP DNR", "MacTCP Prep", NULL };
+
+/* The directory ID of a manifest or path folder other than the System Folder and the Disabled folder;
+ * 0 = unknown, or this system has none. */
+static long place_dir(const InstFs *fs, const char *folder) {
+    return ieq(folder, INST_CPANELS) ? fs->cpdir : ieq(folder, INST_PREFSDIR) ? fs->prefdir : 0;
+}
 
 static int listed(const char *const *names, const char *n) {
     int i;
@@ -171,11 +178,11 @@ static int listed(const char *const *names, const char *n) {
     return 0;
 }
 
-/* Lists a folder into e[] keeping only what the planner can look at: the names in `names`, and
+/* Lists a folder into e[] (room for cap entries) keeping only what the planner can look at: the names in `names`, and
  * (keep_other) the first other entry, so the planner still sees "the folder is not empty". Every
  * other entry is irrelevant to it (it matches entries by these names only, and for the Disabled
  * folder counts the rest only against zero). Returns the count or an OSErr / INST_OS_IO on overflow. */
-static int snap_dir(const InstFs *fs, long dir, const char *const *names, int keep_other, InstEntry *e) {
+static int snap_dir(const InstFs *fs, long dir, const char *const *names, int keep_other, InstEntry *e, int cap) {
     InstEntry t;
     int i, n = 0, other = 0, rc;
     for (i = 1; i <= LIST_MAX; i++) {
@@ -187,10 +194,10 @@ static int snap_dir(const InstFs *fs, long dir, const char *const *names, int ke
         if (!t.name[0]) continue;
         t.vers = 0;
         if (listed(names, t.name)) {
-            if (n >= SNAP_CAP) return INST_OS_IO;
+            if (n >= cap) return INST_OS_IO;
             e[n++] = t;
         } else if (keep_other && !other) {
-            if (n >= SNAP_CAP) return INST_OS_IO;
+            if (n >= cap) return INST_OS_IO;
             e[n++] = t; other = 1;
         }
     }
@@ -214,13 +221,27 @@ static int read_manifest(const InstFs *fs, long dir, const char *name, InstManif
     return inst_manifest_decode((const char *)buf, (size_t)got, m) >= 0;
 }
 
+/* adds the MacTCP files of a System 7 folder to the System Folder's entries */
+static int snap_place(const InstFs *fs, long dir, int where, Snap *s) {
+    int rc, i;
+    if (dir == 0 || dir == fs->sysdir) return 0;
+    rc = snap_dir(fs, dir, trio_names, 0, s->sys + s->nsys, SNAP_CAP - s->nsys);
+    if (rc < 0) return rc;
+    for (i = 0; i < rc; i++) s->sys[s->nsys++].where = (uint8_t)where;
+    return 0;
+}
+
 static int take_snapshot(const InstFs *fs, Snap *s, InstResult *res) {
     InstInfo di;
     int i, rc;
+    res->sys7 = fs->cpdir != 0;
     memset(s, 0, sizeof *s);
-    rc = snap_dir(fs, fs->sysdir, sys_names, 0, s->sys);
+    rc = snap_dir(fs, fs->sysdir, sys_names, 0, s->sys, SNAP_CAP);
     if (rc < 0) { res->oserr = rc; return -1; }
     s->nsys = rc;
+    rc = snap_place(fs, fs->cpdir, INST_IN_CPANELS, s);
+    if (!rc) rc = snap_place(fs, fs->prefdir, INST_IN_PREFS, s);
+    if (rc) { res->oserr = rc; return -1; }
     s->ndis = -1;
     for (i = 0; i < s->nsys; i++) {
         InstEntry *e = &s->sys[i];
@@ -240,7 +261,7 @@ static int take_snapshot(const InstFs *fs, Snap *s, InstResult *res) {
             if (rc) { res->oserr = rc; return -1; }
             if (!di.is_dir) { res->oserr = INST_OS_IO; return -1; }
             s->disdir = di.dirid;
-            rc = snap_dir(fs, di.dirid, dis_names, 1, s->dis);
+            rc = snap_dir(fs, di.dirid, dis_names, 1, s->dis, SNAP_CAP);
             if (rc < 0) { res->oserr = rc; return -1; }
             s->ndis = rc;
         }
@@ -252,6 +273,9 @@ static int take_snapshot(const InstFs *fs, Snap *s, InstResult *res) {
         s->man_ok = read_manifest(fs, s->disdir, INST_MANIFEST_NAME, &s->man);
         if (!s->man_ok) s->man_ok = read_manifest(fs, s->disdir, INST_MANIFEST_TMP, &s->man);
         if (!s->man_ok) memset(&s->man, 0, sizeof s->man);
+        for (i = 0; i < s->man.n; i++)              /* parked under System 7, now running System 6 */
+            if ((ieq(s->man.e[i].folder, INST_CPANELS) || ieq(s->man.e[i].folder, INST_PREFSDIR)) &&
+                !place_dir(fs, s->man.e[i].folder)) strcpy(s->man.e[i].folder, INST_SYSFOLDER);
     }
     return 0;
 }
@@ -278,7 +302,8 @@ static int done_call(InstCtx *x, int rc) {
 
 #define MUT(call) (mut(x) ? STOP : done_call(x, (call)))
 
-/* ":System Folder:a" -> (sysdir, a); ":System Folder:MacTCP (Disabled):a" -> (Disabled's ID, a) */
+/* ":System Folder:a" -> (sysdir, a); ":System Folder:MacTCP (Disabled):a" -> (Disabled's ID, a); the
+ * same with Control Panels and Preferences */
 static int resolve(InstCtx *x, const char *path, long *dir, char *name) {
     const InstFs *fs = x->fs;
     char c[3][32];
@@ -300,7 +325,7 @@ static int resolve(InstCtx *x, const char *path, long *dir, char *name) {
     if (n < 2 || strcmp(c[0], INST_SYSFOLDER)) return INST_X_PATH;
     if (n == 2) {
         *dir = fs->sysdir;
-    } else {
+    } else if ((*dir = place_dir(fs, c[1])) == 0) {
         if (!ieq(c[1], INST_DISABLED)) return INST_X_PATH;
         if (fs->info(fs->ctx, fs->sysdir, c[1], &i) || !i.is_dir) return INST_X_CHANGED;
         *dir = i.dirid;
@@ -329,7 +354,8 @@ static int exists(const InstFs *fs, long dir, const char *name, InstInfo *i) {
  *   R_MOOF_TMP  ":System Folder:MoofTCP.tmp"               our temp types (MTMP/mtin or zero-info)
  *   R_MAN       ":System Folder:MacTCP (Disabled):MoofTCP Manifest"   a file
  *   R_MAN_TMP   ":System Folder:MacTCP (Disabled):MoofTCP Manifest.tmp"   our temp types
- *   R_TRIO      a MacTCP set file (name AND its type/creator) in the System Folder or the Disabled folder:
+ *   R_TRIO      a MacTCP set file (name AND its type/creator) in the System Folder, the Disabled folder,
+ *               or System 7's Control Panels or Preferences:
  *               only ever catalog-moved (g_move), never deleted, renamed, retyped or opened
  *   R_DIS       ":System Folder:MacTCP (Disabled)"         a folder (mkdir / rmdir only) */
 enum { R_MOOF, R_MOOF_TMP, R_MAN, R_MAN_TMP, R_TRIO, R_DIS };
@@ -352,7 +378,8 @@ static int guard(InstCtx *x, int role, long dir, const char *name, int must) {
     case R_MOOF_TMP: ok = dir == fs->sysdir && ieq(name, INST_MOOF_TMP); break;
     case R_MAN:      ok = disdir >= 0 && dir == disdir && ieq(name, INST_MANIFEST_NAME); break;
     case R_MAN_TMP:  ok = disdir >= 0 && dir == disdir && ieq(name, INST_MANIFEST_TMP); break;
-    case R_TRIO:     ok = is_trio_name(name) && (dir == fs->sysdir || (disdir >= 0 && dir == disdir)); break;
+    case R_TRIO:     ok = is_trio_name(name) && dir != 0 && (dir == fs->sysdir || (disdir >= 0 && dir == disdir) ||
+                                                   dir == fs->cpdir || dir == fs->prefdir); break;
     case R_DIS:      ok = dir == fs->sysdir && ieq(name, INST_DISABLED); break;
     default:         ok = 0; break;
     }
@@ -734,6 +761,10 @@ int inst_message(const InstResult *r, const char *vers, char *buf, int cap) {
             put(&t, " is already in the folder MacTCP (Disabled). Remove or rename it, then run the installer again. Nothing was changed.");
         }
         return 0;
+    case INST_BLOCKED_TWICE:
+        put(&t, "There are two files named "); putq(&t, r->blocker);
+        put(&t, " in the System Folder and the folders in it. Remove the one you do not use, then run the installer again. Nothing was changed.");
+        return 0;
     case INST_INSTALLED_PARKED_MACTCP:
     case INST_INSTALLED_NO_MACTCP:
     case INST_UPGRADED:
@@ -756,6 +787,7 @@ int inst_message(const InstResult *r, const char *vers, char *buf, int cap) {
         else if (r->msg == INST_INSTALLED_NO_MACTCP && r->had != 1)    /* had 1: a repair of an interrupted write */
             put(&t, " No MacTCP was found, so nothing was moved.");
         put(&t, r->prefs ? " Restart to use MoofTCP."
+                 : r->sys7 ? " After restarting, open MoofTCP in the System Folder to set the address."
                                                     : " After restarting, set the address in Control Panel > MoofTCP.");
         return 1;
     }
