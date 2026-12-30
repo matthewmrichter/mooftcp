@@ -81,6 +81,7 @@ typedef struct {
     const uint8_t *data; long dlen;     /* data fork (the release has none: dlen 0) */
     uint32_t type, creator;             /* cdev / ztcp */
     uint16_t flags;                     /* Finder flags as shipped (hasBundle 0x2000) */
+    const uint8_t *dnr; long dnrlen;    /* resource fork of "MoofTCP DNR" (resource MTDN 128) */
 } InstPayload;
 
 /* Executor status (InstResult.status) */

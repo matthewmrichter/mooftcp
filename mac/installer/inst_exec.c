@@ -48,6 +48,11 @@ static int moof_ours(const InstInfo *i) {        /* complete or incomplete MoofT
                           (i->type == INST_TMP_TYPE && i->creator == INST_TMP_CREATOR));
 }
 
+static int dnr_ours(const InstInfo *i) {         /* complete or incomplete "MoofTCP DNR" */
+    return !i->is_dir && ((i->type == T_CDEV && i->creator == T_MTCP) ||
+                          (i->type == INST_TMP_TYPE && i->creator == INST_TMP_CREATOR));
+}
+
 static void copyname(char *dst, const char *src) {
     size_t n = strlen(src);
     if (n > INST_NAME_MAX) n = INST_NAME_MAX;
@@ -352,13 +357,14 @@ static int exists(const InstFs *fs, long dir, const char *name, InstInfo *i) {
  * (CHANGED: a stale snapshot). So the executor can change only these objects:
  *   R_MOOF      ":System Folder:MoofTCP"                   cdev/ztcp, or our incomplete MTMP/mtin
  *   R_MOOF_TMP  ":System Folder:MoofTCP.tmp"               our temp types (MTMP/mtin or zero-info)
+ *   R_DNR       ":System Folder:MoofTCP DNR"               cdev/mtcp, or our incomplete MTMP/mtin
  *   R_MAN       ":System Folder:MacTCP (Disabled):MoofTCP Manifest"   a file
  *   R_MAN_TMP   ":System Folder:MacTCP (Disabled):MoofTCP Manifest.tmp"   our temp types
  *   R_TRIO      a MacTCP set file (name AND its type/creator) in the System Folder, the Disabled folder,
  *               or System 7's Control Panels or Preferences:
  *               only ever catalog-moved (g_move), never deleted, renamed, retyped or opened
  *   R_DIS       ":System Folder:MacTCP (Disabled)"         a folder (mkdir / rmdir only) */
-enum { R_MOOF, R_MOOF_TMP, R_MAN, R_MAN_TMP, R_TRIO, R_DIS };
+enum { R_MOOF, R_MOOF_TMP, R_DNR, R_MAN, R_MAN_TMP, R_TRIO, R_DIS };
 enum { M_ANY, M_EXISTS, M_ABSENT };
 
 static int is_trio_name(const char *n) {
@@ -376,6 +382,7 @@ static int guard(InstCtx *x, int role, long dir, const char *name, int must) {
     switch (role) {
     case R_MOOF:     ok = dir == fs->sysdir && ieq(name, INST_MOOF_NAME); break;
     case R_MOOF_TMP: ok = dir == fs->sysdir && ieq(name, INST_MOOF_TMP); break;
+    case R_DNR:      ok = dir == fs->sysdir && ieq(name, INST_DNR_NAME); break;
     case R_MAN:      ok = disdir >= 0 && dir == disdir && ieq(name, INST_MANIFEST_NAME); break;
     case R_MAN_TMP:  ok = disdir >= 0 && dir == disdir && ieq(name, INST_MANIFEST_TMP); break;
     case R_TRIO:     ok = is_trio_name(name) && dir != 0 && (dir == fs->sysdir || (disdir >= 0 && dir == disdir) ||
@@ -390,6 +397,7 @@ static int guard(InstCtx *x, int role, long dir, const char *name, int must) {
     if (!ex) return 0;
     switch (role) {
     case R_MOOF:     ok = moof_ours(&i); break;
+    case R_DNR:      ok = dnr_ours(&i); break;
     case R_MOOF_TMP:
     case R_MAN_TMP:  ok = tmp_ours(&i); break;
     case R_MAN:      ok = !i.is_dir; break;
@@ -434,7 +442,7 @@ typedef struct {
     long dlen, rlen;
     uint32_t type, creator;
     uint16_t flags;
-    int manifest;
+    int manifest, dnr;
 } WSpec;
 
 /* The 5 steps of inst_plan.h. x->res->step tracks the step. rx/rt: the roles of X and of its temp. */
@@ -442,7 +450,7 @@ static int write_file(InstCtx *x, long dir, const char *X, const char *T, const 
     const InstFs *fs = x->fs;
     InstInfo i;
     InstManifest tm;
-    int rc, ex, rx = w->manifest ? R_MAN : R_MOOF, rt = w->manifest ? R_MAN_TMP : R_MOOF_TMP;
+    int rc, ex, rx = w->manifest ? R_MAN : w->dnr ? R_DNR : R_MOOF, rt = w->manifest ? R_MAN_TMP : R_MOOF_TMP;
     x->res->step = INST_W_PROMOTE;
     if (w->manifest) {                              /* 1. promote a decodable X.tmp when X is absent */
         ex = exists(fs, dir, X, &i);
@@ -479,7 +487,8 @@ static int run1(InstCtx *x, const InstOp *o, const InstManifest *man, const Inst
     WSpec w;
     int rc;
     static char mbuf[MAN_CAP];
-    const char *path = (o->kind == INST_MKDIR || o->kind == INST_WRITE_MANIFEST || o->kind == INST_WRITE_MOOF) ? o->to : o->from;
+    const char *path = (o->kind == INST_MKDIR || o->kind == INST_WRITE_MANIFEST || o->kind == INST_WRITE_MOOF ||
+                        o->kind == INST_WRITE_DNR) ? o->to : o->from;
 
     rc = resolve(x, path, &dir, name);
     if (rc) return -1000 - rc;
@@ -496,6 +505,8 @@ static int run1(InstCtx *x, const InstOp *o, const InstManifest *man, const Inst
         return g_move(x, dir, name, dir2, name2);       /* the planner only ever moves the MacTCP set */
     case INST_DELETE_MOOF:
         return g_del(x, R_MOOF, dir, name);
+    case INST_DELETE_DNR:
+        return g_del(x, R_DNR, dir, name);
     case INST_DELETE_MANIFEST:
         return g_del(x, R_MAN, dir, name);
     case INST_DELETE_TEMP:
@@ -516,6 +527,13 @@ static int run1(InstCtx *x, const InstOp *o, const InstManifest *man, const Inst
         memset(&w, 0, sizeof w);
         w.data = pl->data; w.dlen = pl->dlen; w.rsrc = pl->rsrc; w.rlen = pl->rlen;
         w.type = pl->type; w.creator = pl->creator; w.flags = pl->flags;
+        return write_file(x, dir, name, INST_MOOF_TMP, &w);
+    case INST_WRITE_DNR:
+        if (!pl || !pl->dnr) return -1000 - INST_X_PATH;
+        rc = guard(x, R_DNR, dir, name, M_ANY);
+        if (rc) return rc;
+        memset(&w, 0, sizeof w);
+        w.rsrc = pl->dnr; w.rlen = pl->dnrlen; w.type = T_CDEV; w.creator = T_MTCP; w.dnr = 1;
         return write_file(x, dir, name, INST_MOOF_TMP, &w);
     }
     return -1000 - INST_X_PATH;
@@ -554,6 +572,48 @@ static int count_moves(const InstOp *ops, int n) {
     return m;
 }
 
+/* "MoofTCP DNR". A program's resolver glue (Apple's dnr.c) looks for the 'dnrp' in cdev/ztcp files and then
+ * in cdev/mtcp ones. On System 7 it looks for ztcp only in Control Panels, so it misses MoofTCP in the
+ * System Folder; and MoofTCP cannot live in Control Panels, because System 7.5.3 hides and retypes every
+ * ztcp file there that is not called "MacTCP". It does look for mtcp in the System Folder. So there Install
+ * writes the resolver once more as a small cdev/mtcp file, last; Remove deletes it first.
+ * Both add their op to the plan and return the new count (0 with a BLOCKED message in r). */
+static int blocked_dnr(const InstInfo *i, InstResult *r) {
+    if (dnr_ours(i) && !i->locked) return 0;
+    strcpy(r->blocker, INST_DNR_NAME);
+    r->msg = dnr_ours(i) ? INST_BLOCKED_LOCKED : INST_BLOCKED_COLLISION;
+    return 1;
+}
+
+static int plan_dnr(const InstFs *fs, int remove, InstOp *ops, int n, InstResult *r) {
+    InstOp o;
+    InstInfo i;
+    int k, ex = exists(fs, fs->sysdir, INST_DNR_NAME, &i), write = !ex;
+    if (ex < 0) { r->oserr = ex; return ex; }
+    if (n == 0 && r->msg != INST_ALREADY_INSTALLED && r->msg != INST_NOTHING_TO_REMOVE) return 0;     /* blocked */
+    memset(&o, 0, sizeof o);
+    if (remove) {
+        if (!ex || !dnr_ours(&i)) return n;                      /* a foreign file of that name stays */
+        if (blocked_dnr(&i, r)) return 0;
+        o.kind = INST_DELETE_DNR;
+        strcpy(o.from, ":" INST_SYSFOLDER ":" INST_DNR_NAME);
+        memmove(ops + 1, ops, (size_t)n * sizeof *ops);
+        ops[0] = o;
+        if (n == 0) r->msg = INST_REMOVED_NO_MACTCP;
+        return n + 1;
+    }
+    if (!r->sys7) return n;
+    if (ex && (i.is_dir || i.type != T_CDEV || i.creator != T_MTCP)) write = 1;      /* incomplete, or foreign: blocked */
+    for (k = 0; k < n; k++) if (ops[k].kind == INST_WRITE_MOOF) write = 1;
+    if (!write) return n;
+    if (ex && blocked_dnr(&i, r)) return 0;
+    o.kind = INST_WRITE_DNR;
+    strcpy(o.to, ":" INST_SYSFOLDER ":" INST_DNR_NAME);
+    ops[n] = o;
+    if (n == 0) r->msg = INST_ADDED_DNR;
+    return n + 1;
+}
+
 /* nothing is done on a locked volume, nor without room for a temp copy beside the old file */
 static int pre_checks(const InstFs *fs, const InstOp *ops, int n, const InstPayload *pl, InstResult *r) {
     long freeb = 0, need = 0;
@@ -563,6 +623,7 @@ static int pre_checks(const InstFs *fs, const InstOp *ops, int n, const InstPayl
     if (locked) return INST_X_VOLLOCKED;
     for (k = 0; k < n; k++) {
         if (ops[k].kind == INST_WRITE_MOOF && pl) need += pl->rlen + pl->dlen + 16384L;
+        if (ops[k].kind == INST_WRITE_DNR && pl) need += pl->dnrlen + 4096L;
         if (ops[k].kind == INST_WRITE_MANIFEST || ops[k].kind == INST_MKDIR) need += 4096L;
     }
     if (need > freeb) return INST_X_NOSPACE;
@@ -584,10 +645,12 @@ int inst_do_install(const InstFs *fs, const InstPayload *pl, long stop_after, In
     res->variant = pv.variant;
     res->vers = v;
     if (take_snapshot(fs, &s, res) < 0) return res->status = INST_X_SNAPSHOT;
-    n = inst_plan_install(s.sys, s.nsys, s.dis, s.ndis, v, pv.variant, s.man_ok ? &s.man : NULL, ops, INST_OPS_MAX,
+    if (res->sys7 && (!pl->dnr || pl->dnrlen <= 0)) return res->status = INST_X_PAYLOAD;
+    n = inst_plan_install(s.sys, s.nsys, s.dis, s.ndis, v, pv.variant, s.man_ok ? &s.man : NULL, ops, INST_OPS_MAX - 1,
                           &res->msg, res->blocker, &man);
     res->plan_rc = n;
     if (n < 0) return res->status = INST_X_PLAN;
+    if ((n = plan_dnr(fs, 0, ops, n, res)) < 0) return res->status = INST_X_SNAPSHOT;
     res->nops = n;
     res->moves = count_moves(ops, n);
     if (n == 0) return res->status = INST_X_OK;
@@ -611,13 +674,14 @@ int inst_do_remove(const InstFs *fs, long stop_after, InstResult *res) {
     res_init(res, 1);
     if (take_snapshot(fs, &s, res) < 0) return res->status = INST_X_SNAPSHOT;
     if (s.man_ok)
-        n = inst_plan_remove(s.sys, s.nsys, s.dis, s.ndis, &s.man, ops, INST_OPS_MAX, &res->msg, res->blocker);
+        n = inst_plan_remove(s.sys, s.nsys, s.dis, s.ndis, &s.man, ops, INST_OPS_MAX - 1, &res->msg, res->blocker);
     if (n == INST_E_MANIFEST) {                     /* absent, unreadable or refused: plan without it */
         res->man_retried = s.man_ok;
-        n = inst_plan_remove(s.sys, s.nsys, s.dis, s.ndis, NULL, ops, INST_OPS_MAX, &res->msg, res->blocker);
+        n = inst_plan_remove(s.sys, s.nsys, s.dis, s.ndis, NULL, ops, INST_OPS_MAX - 1, &res->msg, res->blocker);
     }
     res->plan_rc = n;
     if (n < 0) return res->status = INST_X_PLAN;
+    if ((n = plan_dnr(fs, 1, ops, n, res)) < 0) return res->status = INST_X_SNAPSHOT;
     res->nops = n;
     res->moves = count_moves(ops, n);
     if (n == 0) return res->status = INST_X_OK;
@@ -671,7 +735,7 @@ static const char *what(InstOpKind k) {
     case INST_MKDIR: return "creating the folder";
     case INST_RMDIR: return "removing the folder";
     case INST_MOVE: return "moving";
-    case INST_WRITE_MANIFEST: case INST_WRITE_MOOF: return "writing";
+    case INST_WRITE_MANIFEST: case INST_WRITE_MOOF: case INST_WRITE_DNR: return "writing";
     default: return "deleting";
     }
 }
@@ -791,6 +855,10 @@ int inst_message(const InstResult *r, const char *vers, char *buf, int cap) {
                                                     : " After restarting, set the address in Control Panel > MoofTCP.");
         return 1;
     }
+    case INST_ADDED_DNR:
+        put(&t, "The file \"" INST_DNR_NAME "\" was added to the System Folder. Programs on System 7 need it to look up names. "
+                "Restart to finish.");
+        return 1;
     case INST_REMOVED_RESTORED:
         put(&t, "MoofTCP was removed and MacTCP was put back in the System Folder.");
         if (r->prefs) put(&t, " The file \"MoofTCP Prefs\" (your settings) was kept.");

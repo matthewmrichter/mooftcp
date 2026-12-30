@@ -130,6 +130,8 @@ static int apply1(Sim *s, const InstOp *o, const InstManifest *man) {
         if (i < 0 || s->f[i].e.locked || sfind(s, b[nb - 2], b[nb - 1]) >= 0) return 1;
         strcpy(s->f[i].folder, b[nb - 2]);
         return 0;
+    case INST_WRITE_DNR: case INST_DELETE_DNR:                               /* the executor's own ops */
+        return 1;
     }
     return 1;
 }

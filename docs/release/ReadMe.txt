@@ -130,7 +130,9 @@ settings.
 
 The Installer moves your MacTCP files into a folder called
 "MacTCP (Disabled)" in the System Folder and puts the MoofTCP
-file in the System Folder.
+file in the System Folder. On System 7 it adds "MoofTCP DNR"
+there too: programs use it to look up names. Do not move
+either file into Control Panels.
 
 
 REMOVE

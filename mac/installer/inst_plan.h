@@ -133,6 +133,7 @@
 #define INST_MOOF_NAME   "MoofTCP"
 #define INST_MOOF_TMP    "MoofTCP.tmp"
 #define INST_PREFS_NAME  "MoofTCP Prefs"
+#define INST_DNR_NAME    "MoofTCP DNR"             /* System 7 only: cdev/mtcp, the resolver alone (inst_exec.c) */
 #define INST_MANIFEST_NAME "MoofTCP Manifest"       /* inside 'MacTCP (Disabled)', TEXT/ztcp */
 #define INST_MANIFEST_TMP  "MoofTCP Manifest.tmp"
 #define INST_TMP_TYPE      INST_FCC('M', 'T', 'M', 'P')   /* non-loadable type of temps and of an incomplete MoofTCP */
@@ -165,7 +166,8 @@ typedef struct {
 
 typedef enum {
     INST_MOVE, INST_MKDIR, INST_WRITE_MOOF, INST_DELETE_MOOF,
-    INST_WRITE_MANIFEST, INST_DELETE_MANIFEST, INST_RMDIR, INST_DELETE_TEMP
+    INST_WRITE_MANIFEST, INST_DELETE_MANIFEST, INST_RMDIR, INST_DELETE_TEMP,
+    INST_WRITE_DNR, INST_DELETE_DNR   /* added to a plan by the executor */
 } InstOpKind;
 
 typedef struct { InstOpKind kind; char from[INST_PATH_MAX], to[INST_PATH_MAX]; } InstOp;
@@ -182,7 +184,8 @@ typedef enum {
     INST_BLOCKED_COLLISION,       /* a same-named file is in the way (see below): 0 ops */
     INST_SWITCHED,                /* install: the same version of the OTHER variant was replaced (after UPGRADED,
                                    * before PARKED in precedence) */
-    INST_BLOCKED_TWICE            /* install: the same MacTCP file is in two folders (System 7): 0 ops */
+    INST_BLOCKED_TWICE,           /* install: the same MacTCP file is in two folders (System 7): 0 ops */
+    INST_ADDED_DNR                /* install: MoofTCP was current, only "MoofTCP DNR" was missing (System 7) */
 } InstMsg;
 /* COLLISION, install: a trio name already exists inside 'MacTCP (Disabled)' (it could be anything;
  * with the file also in the System Folder it is not ours), 'MacTCP (Disabled)' needed but a plain

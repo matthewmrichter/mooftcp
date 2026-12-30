@@ -266,6 +266,7 @@ static long mkforkv(uint8_t *out, uint32_t v, int pad, int variant, const char *
 
 static Fake F0, F, G;                 /* original, working copy, scratch */
 static uint8_t payload_fork[RCAP];
+static const uint8_t dnr_fork[40] = { 0xD, 0xE, 0xF, 1, 2, 3 };
 static InstPayload PL;
 #define VNEW 0x01006001u              /* 1.0rc1 (beta 1) */
 
@@ -321,6 +322,7 @@ static void payload_init(void) {
     memset(&PL, 0, sizeof PL);
     PL.rlen = mkfork(payload_fork, VNEW, 300);
     PL.rsrc = payload_fork; PL.type = CDEV; PL.creator = ZTCP; PL.flags = 0x2000;
+    PL.dnr = dnr_fork; PL.dnrlen = sizeof dnr_fork;
 }
 /* the two bundled files of the one installer: full (vers strings "MoofTCP 1.0rc1 ...") and Lite */
 static uint8_t fork_full[RCAP], fork_lite[RCAP];
@@ -387,6 +389,13 @@ static int moof_complete(Fake *f) {
     int i = fk_find(f, SYSD, "MoofTCP");
     return i >= 0 && f->n[i].type == CDEV && f->n[i].creator == ZTCP && f->n[i].flags == 0x2000 &&
            f->n[i].rl == PL.rlen && !memcmp(f->n[i].r, PL.rsrc, (size_t)PL.rlen) && f->n[i].dl == 0;
+}
+/* System 7 has a complete "MoofTCP DNR", System 6 none */
+static int dnr_right(Fake *f) {
+    int i = fk_find(f, SYSD, INST_DNR_NAME);
+    if (fk_find(f, SYSD, INST_CPANELS) < 0) return i < 0;
+    return i >= 0 && f->n[i].type == CDEV && f->n[i].creator == MTCP && f->n[i].dl == 0 &&
+           f->n[i].rl == (long)sizeof dnr_fork && !memcmp(f->n[i].r, dnr_fork, sizeof dnr_fork);
 }
 static long dis_id(Fake *f) {
     int i = fk_find(f, SYSD, INST_DISABLED);
@@ -469,7 +478,7 @@ static void sys7_install_remove(void) {
     T_EQ(R.msg, INST_INSTALLED_PARKED_MACTCP); T_EQ(R.moves, 3); T_EQ(R.sys7, 1);
     T_EQ(mesg(), 1);
     T_CHECK(strstr(msg, "open MoofTCP in the System Folder") != NULL);
-    T_CHECK(moof_complete(&F)); T_EQ(providers(&F), 1);
+    T_CHECK(moof_complete(&F)); T_EQ(providers(&F), 1); T_CHECK(dnr_right(&F));
     d = dis_id(&F);
     T_CHECK(fk_find(&F, d, "MacTCP") >= 0 && fk_find(&F, d, "MacTCP DNR") >= 0 && fk_find(&F, d, "MacTCP Prep") >= 0);
     i = fk_find(&F, d, INST_MANIFEST_NAME);
@@ -491,11 +500,37 @@ static void sys7_install_remove(void) {
     T_EQ(run_remove(&F, 0), INST_X_OK);
     T_EQ(R.msg, INST_REMOVED_RESTORED); T_EQ(R.man_retried, 0);
     T_CHECK(fk_find(&F, SYSD, "MacTCP") >= 0 && fk_find(&F, SYSD, "MacTCP Prep") >= 0 && fk_find(&F, SYSD, "MacTCP DNR") >= 0);
+    T_EQ(fk_find(&F, SYSD, INST_DNR_NAME), -1);
     /* MacTCP in both folders: nothing is done */
     F = F0; addn(&F, SYSD, "MacTCP", CDEV, ZTCP, 0);
     T_EQ(run_install(&F, 0), INST_X_OK); T_EQ(R.msg, INST_BLOCKED_TWICE); T_EQ(F.mut, 0);
     T_EQ(mesg(), 0);
     T_CHECK(strstr(msg, "two files named \"MacTCP\"") != NULL);
+}
+
+/* System 7: "MoofTCP DNR", the file programs find the resolver in */
+static void sys7_dnr(void) {
+    int i;
+    payload_init(); base(&F0); oldmoof(&F0, VNEW); sys7(&F0); F = F0;       /* installed before there was one */
+    T_EQ(run_install(&F, 0), INST_X_OK);
+    T_EQ(R.msg, INST_ADDED_DNR); T_EQ(R.nops, 1); T_CHECK(dnr_right(&F));
+    T_EQ(mesg(), 1); T_CHECK(strstr(msg, "\"MoofTCP DNR\" was added") != NULL);
+    T_EQ(run_install(&F, 0), INST_X_OK); T_EQ(R.msg, INST_ALREADY_INSTALLED); T_EQ(R.nops, 0);
+    i = fk_find(&F, SYSD, INST_DNR_NAME);
+    G = F; G.n[i].type = MTMP; G.n[i].creator = MTIN;                       /* incomplete: written again */
+    T_EQ(run_install(&G, 0), INST_X_OK); T_EQ(R.msg, INST_ADDED_DNR); T_CHECK(dnr_right(&G));
+    G = F; G.n[i].locked = 1; G.mut = 0;
+    T_EQ(run_remove(&G, 0), INST_X_OK); T_EQ(R.msg, INST_BLOCKED_LOCKED); T_EQ(G.mut, 0);
+    G = F; G.n[fk_find(&G, SYSD, "MoofTCP")].used = 0;                      /* left alone: Remove takes it too */
+    T_EQ(run_remove(&G, 0), INST_X_OK); T_EQ(R.msg, INST_REMOVED_NO_MACTCP); T_EQ(fk_find(&G, SYSD, INST_DNR_NAME), -1);
+    T_EQ(run_remove(&F, 0), INST_X_OK);
+    T_EQ(fk_find(&F, SYSD, INST_DNR_NAME), -1); T_EQ(fk_find(&F, SYSD, "MoofTCP"), -1);
+    F = F0; addn(&F, SYSD, INST_DNR_NAME, TEXT, TEXT, 0);                   /* not ours: Install stops, Remove leaves it */
+    T_EQ(run_install(&F, 0), INST_X_OK); T_EQ(R.msg, INST_BLOCKED_COLLISION); T_EQ(F.mut, 0);
+    T_EQ(mesg(), 0); T_CHECK(strstr(msg, "\"MoofTCP DNR\" is in the way") != NULL);
+    T_EQ(run_remove(&F, 0), INST_X_OK); T_CHECK(fk_find(&F, SYSD, INST_DNR_NAME) >= 0);
+    F = F0; PL.dnr = NULL;
+    T_EQ(run_install(&F, 0), INST_X_PAYLOAD); T_EQ(F.mut, 0);
 }
 
 /* From state `p` (orig = o): Remove restores o; Install completes, then Remove restores o. */
@@ -514,7 +549,7 @@ static void recover(const Fake *o0, const Fake *p, const char *tag, long k) {
     G = *p;
     G.fail_at = 0; G.mut = 0;
     if (run_install(&G, 0) != INST_X_OK) { fprintf(stderr, "%s %ld: install status %d\n", tag, k, R.status); dump(p); T_CHECK(0); return; }
-    T_CHECK(moof_complete(&G)); T_EQ(providers(&G), 1);
+    T_CHECK(moof_complete(&G)); T_EQ(providers(&G), 1); T_CHECK(dnr_right(&G));
     T_EQ(fk_find(&G, SYSD, INST_MOOF_TMP), -1);
     if (run_remove(&G, 0) != INST_X_OK || !same(o, &G, 1)) { fprintf(stderr, "%s %ld: reinstall+remove\n", tag, k); dump(o); dump(&G); T_CHECK(0); }
     T_EQ(G.trio_opened, 0);
@@ -953,15 +988,15 @@ static void promote_manifest_tmp(void) {
 static void message_lengths(void) {
     static const InstMsg msgs[] = { INST_ALREADY_INSTALLED, INST_NOTHING_TO_REMOVE, INST_INSTALLED_PARKED_MACTCP,
         INST_INSTALLED_NO_MACTCP, INST_UPGRADED, INST_REMOVED_RESTORED, INST_REMOVED_NO_MACTCP, INST_BLOCKED_LOCKED,
-        INST_BLOCKED_COLLISION, INST_SWITCHED, INST_BLOCKED_TWICE };
+        INST_BLOCKED_COLLISION, INST_SWITCHED, INST_BLOCKED_TWICE, INST_ADDED_DNR };
     static const int errs[] = { INST_OS_FBSY, INST_OS_FLCKD, INST_OS_DSKFUL, INST_OS_VLCKD, INST_OS_FNF, -32768, 0 };
     static char big[1024];
     char small[16];
     int s, m, e, k, rem, var, longest = 0;
     for (s = INST_X_OK; s <= INST_X_REFUSED; s++)
-        for (m = 0; m < 11; m++)
+        for (m = 0; m < 12; m++)
             for (e = 0; e < 7; e++)
-                for (k = 0; k < 8; k++)
+                for (k = 0; k < 10; k++)
                     for (rem = 0; rem < 2; rem++)
                         for (var = 0; var < 16; var++) {
                             memset(&R, 0, sizeof R);
@@ -1069,7 +1104,7 @@ static void switch_fail_every_change(void) {
             PL = to;
             F = inst;
             T_EQ(run_install(&F, 0), INST_X_OK);
-            T_EQ(R.msg, INST_SWITCHED); T_CHECK(moof_is(&F, &to)); T_EQ(R.nops, 1);
+            T_EQ(R.msg, INST_SWITCHED); T_CHECK(moof_is(&F, &to)); T_EQ(R.nops, v & 16 ? 2 : 1);   /* and "MoofTCP DNR" */
             total = F.mut;
             T_CHECK(total > 0);
             for (k = 1; k <= total; k++) {
@@ -1100,4 +1135,4 @@ T_MAIN(install_remove_identical, absent_trio, twice, fail_every_install_change, 
        stop_after_every_count, open_file_47, locked_paths, retry_with_null, upgrade_and_versions,
        stale_snapshot_changed, collision_messages, prechecks, fork_vers_parser, big_folders,
        promote_manifest_tmp, message_lengths, hostile_ops_refused, vers_big_map, variant_install_switch,
-       switch_fail_every_change, sys7_install_remove)
+       switch_fail_every_change, sys7_install_remove, sys7_dnr)
