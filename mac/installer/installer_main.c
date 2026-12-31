@@ -10,7 +10,8 @@
  *
  * Both MoofTCP files are inside this application (docs/dev/DHCP-DESIGN.md section 10): resource fork
  * as 'MTCP', data fork as 'MTCD' (absent: the release files have none), type/creator/Finder flags as
- * 'MTCI', id 128 = MoofTCP (full, DHCP client), id 129 = MoofTCP Lite (scripts/mkembed.py). Install
+ * 'MTCI', id 128 = MoofTCP (full, DHCP client), id 129 = MoofTCP Lite (scripts/mkembed.py); 'MTDN' 128
+ * is the resource fork of "MoofTCP DNR", which Install adds on System 7 (inst_exec.c). Install
  * loads only the one the checkbox picks (and checks that its 'vers' 1 names that variant), writes it
  * and releases it. The checkbox starts ticked only when MoofTCP Lite is what is installed now, so a
  * plain Install never swaps the variant by accident; otherwise it starts off (full is the default).
@@ -152,7 +153,7 @@ static int remove_now(const InstFs *fs, char *buf, InstResult *r) {
 /* Install on *fs with the embedded MoofTCP of the variant `lite` (RID_FULL / RID_LITE): as remove_now. */
 static int install_now(const InstFs *fs, int lite, char *buf, InstResult *r) {
     InstPayload pl;
-    Handle hr = NULL, hd = NULL, hi = NULL;
+    Handle hr = NULL, hd = NULL, hi = NULL, hn = NULL;
     InstVers v;
     short id = lite ? RID_LITE : RID_FULL;
     int restart = 0;
@@ -161,14 +162,15 @@ static int install_now(const InstFs *fs, int lite, char *buf, InstResult *r) {
     memset(r, 0, sizeof *r);
     hr = GetResource('MTCP', id);
     hi = GetResource('MTCI', id);
+    hn = GetResource('MTDN', RID_FULL);                     /* "MoofTCP DNR", the same for both */
     SetResLoad(false);
     hd = GetResource('MTCD', id);                           /* optional: look up without loading */
     SetResLoad(true);
     if (hd) LoadResource(hd);
-    if (!hr || !hi || GetHandleSize(hi) < 10 || (hd && !*hd)) {
+    if (!hr || !hi || !hn || GetHandleSize(hi) < 10 || (hd && !*hd)) {
         strcpy(buf, "There is not enough memory to install MoofTCP (or this copy of the installer is damaged). Nothing was changed.");
     } else {
-        HLock(hr); HLock(hi);
+        HLock(hr); HLock(hi); HLock(hn);
         if (hd) HLock(hd);
         if (inst_fork_vinfo((const uint8_t *)*hr, GetHandleSize(hr), &v) == 0 || v.variant != lite) {
             /* the file under this id must be the variant the box names (scripts/mkembed.py checks it at build time too) */
@@ -176,6 +178,7 @@ static int install_now(const InstFs *fs, int lite, char *buf, InstResult *r) {
         } else {
             pl.rsrc = (const uint8_t *)*hr; pl.rlen = GetHandleSize(hr);
             pl.data = hd ? (const uint8_t *)*hd : NULL; pl.dlen = hd ? GetHandleSize(hd) : 0;
+            pl.dnr = (const uint8_t *)*hn; pl.dnrlen = GetHandleSize(hn);
             pl.type = be32((const unsigned char *)*hi);
             pl.creator = be32((const unsigned char *)*hi + 4);
             pl.flags = (uint16_t)((((const unsigned char *)*hi)[8] << 8) | ((const unsigned char *)*hi)[9]);
@@ -186,6 +189,7 @@ static int install_now(const InstFs *fs, int lite, char *buf, InstResult *r) {
     if (hr) { HUnlock(hr); ReleaseResource(hr); }
     if (hd) { HUnlock(hd); ReleaseResource(hd); }
     if (hi) { HUnlock(hi); ReleaseResource(hi); }
+    if (hn) { HUnlock(hn); ReleaseResource(hn); }
     return restart;
 }
 

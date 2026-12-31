@@ -2,13 +2,14 @@
 """Split the MoofTCP files into the resources the installer embeds (Plan 3 Task 10; one installer for
 both variants since the "Lite checkbox" follow-up, docs/dev/DHCP-DESIGN.md section 10).
 
-    scripts/mkembed.py <out-dir> <full MoofTCP.bin> <Lite MoofTCP.bin>
+    scripts/mkembed.py <out-dir> <full MoofTCP.bin> <Lite MoofTCP.bin> <MacTCP DNR.bin>
 
 For each file (id 128 = MoofTCP, the full build; id 129 = MoofTCP Lite) writes into <out-dir>:
     MoofTCP-<id>.rfork  the resource fork, byte for byte (becomes resource 'MTCP' <id>)
     MoofTCP-<id>.dfork  the data fork (resource 'MTCD' <id>, only when it is not empty; the release has none)
 and one Rez source embed.r: 'MTCP' / 'MTCD' <id> by $$read of the files above, and 'MTCI' <id> =
 type (4) + creator (4) + Finder flags (2) of the file, big-endian.
+The resource fork of "MacTCP DNR.bin" (the resolver alone) becomes 'MTDN' 128: "MoofTCP DNR" on System 7.
 The installer writes the forks of the chosen one into the new file and sets type, creator and flags
 from MTCI (scripts/mbflags.py has set hasBundle 0x2000 in the .bin). The 'vers' 1 inside each
 resource fork is what the installer compares with an installed MoofTCP; its long string names the
@@ -53,7 +54,7 @@ def vers1(rfork, src):
 
 
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) != 5:
         sys.exit(__doc__)
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -79,6 +80,12 @@ def main():
         lines.append("data 'MTCI' (%d, \"%s\") { $\"%s\" };" % (rid, name, info.hex().upper()))
     if shorts[0] != shorts[1]:
         sys.exit("mkembed.py: the two MoofTCP files have different versions (%r, %r)" % tuple(shorts))
+    ftype, creator, _flags, dfork, rfork = split(sys.argv[4])
+    if (ftype, creator, dfork) != (b"cdev", b"mtcp", b""):
+        sys.exit("mkembed.py: %s is not the resolver file" % sys.argv[4])
+    rpath = os.path.join(out, "DNR.rfork")
+    open(rpath, "wb").write(rfork)
+    lines.append("data 'MTDN' (128, \"MoofTCP DNR\") { $$read(\"%s\") };" % rpath)
     tmp = os.path.join(out, "embed.r.new")
     open(tmp, "w").write("\n".join(lines) + "\n")
     os.replace(tmp, os.path.join(out, "embed.r"))

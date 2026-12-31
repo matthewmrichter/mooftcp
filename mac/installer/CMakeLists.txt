@@ -20,14 +20,15 @@ endif()
 # Rez makes embed.rsrc.bin, which add_application merges. Build order: both MoofTCP files first;
 # scripts/build-mac.sh builds the Lite one (MT_LITE=1 ... MoofTCP) before any installer target.
 set(MOOF_BIN ${CMAKE_BINARY_DIR}/moof/MoofTCP.bin)
+set(DNR_BIN "${CMAKE_BINARY_DIR}/moof/MacTCP DNR.bin")      # the resolver alone: "MoofTCP DNR" on System 7
 set(MT_LITE_MOOF_BIN "${CMAKE_BINARY_DIR}/../build-mac-lite/moof/MoofTCP.bin" CACHE FILEPATH
     "The MoofTCP Lite file the installer embeds as id 129 (built with MT_NO_DHCP=ON in its own tree)")
 set(EMBED ${CMAKE_CURRENT_BINARY_DIR}/embed)
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/embed.rsrc.bin
-    COMMAND python3 -I ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/mkembed.py ${EMBED} ${MOOF_BIN} ${MT_LITE_MOOF_BIN}
+    COMMAND python3 -I ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/mkembed.py ${EMBED} ${MOOF_BIN} ${MT_LITE_MOOF_BIN} ${DNR_BIN}
     COMMAND ${REZ} ${EMBED}/embed.r -o ${CMAKE_CURRENT_BINARY_DIR}/embed.rsrc.bin
-    DEPENDS ${MOOF_BIN} ${MT_LITE_MOOF_BIN} ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/mkembed.py
+    DEPENDS ${MOOF_BIN} ${MT_LITE_MOOF_BIN} ${DNR_BIN} ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/mkembed.py
             ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/resmap.py)
 
 # installer.r through Rez here (not add_application's own rule), as before.

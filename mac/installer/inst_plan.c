@@ -30,6 +30,15 @@ static int find(const InstEntry *e, int n, const char *name) {
     return -1;
 }
 
+/* the path and manifest name of each InstEntry.where */
+static const char *const place[INST_NWHERE] = { INST_SYSFOLDER, INST_CPANELS, INST_PREFSDIR };
+
+static int place_by_name(const char *folder) {
+    int w;
+    for (w = 0; w < INST_NWHERE; w++) if (ieq(folder, place[w])) return w;
+    return -1;
+}
+
 /* index into trio, or -1 (not a file of the set) */
 static int trio_idx(const InstEntry *e) {
     int t;
@@ -96,9 +105,16 @@ static int emit(InstOp *ops, int *n, InstOpKind k, const char *f0, const char *f
     return 0;
 }
 
+/* INST_MOVE of a MacTCP file between its own folder `w` and 'MacTCP (Disabled)' */
+static int emit_move(InstOp *ops, int *n, const char *name, int w, int park) {
+    const char *p1 = w == INST_IN_SYS ? name : place[w], *p2 = w == INST_IN_SYS ? NULL : name;
+    return park ? emit(ops, n, INST_MOVE, INST_SYSFOLDER, p1, p2, INST_SYSFOLDER, INST_DISABLED, name)
+                : emit(ops, n, INST_MOVE, INST_SYSFOLDER, INST_DISABLED, name, INST_SYSFOLDER, p1, p2);
+}
+
 static int entries_ok(const InstEntry *e, int n) {
     int i;
-    for (i = 0; i < n; i++) if (!memchr(e[i].name, 0, sizeof e[i].name)) return 0;
+    for (i = 0; i < n; i++) if (!memchr(e[i].name, 0, sizeof e[i].name) || e[i].where >= INST_NWHERE) return 0;
     return 1;
 }
 
@@ -106,13 +122,13 @@ static void setblock(char *blocker, const char *name) {
     if (blocker) { strncpy(blocker, name, 31); blocker[31] = 0; }
 }
 
-/* adds a manifest line for `name` (System Folder) unless a line for that folded name exists */
-static int man_add(InstManifest *m, const char *name) {
+/* adds a manifest line for `name` (from folder place[w]) unless a line for that folded name exists */
+static int man_add(InstManifest *m, const char *name, int w) {
     int i;
     for (i = 0; i < m->n; i++) if (ieq(m->e[i].name, name)) return 0;
     if (m->n >= INST_MAN_MAX) return -1;
     strcpy(m->e[m->n].name, name);
-    strcpy(m->e[m->n].folder, INST_SYSFOLDER);
+    strcpy(m->e[m->n].folder, place[w < 0 ? INST_IN_SYS : w]);
     m->n++;
     return 0;
 }
@@ -172,7 +188,7 @@ bad:
 int inst_plan_install(const InstEntry *sys, int nsys, const InstEntry *disabled, int ndisabled,
                       uint32_t moof_vers, int moof_variant, const InstManifest *prev, InstOp *ops, int cap,
                       InstMsg *msg, char *blocker, InstManifest *man_out) {
-    int mv[3], nmv = 0, t, i, j, mi, mani_any, write = 0, upgrade = 0, sw = 0, n = 0, have_t[3] = { 0, 0, 0 };
+    int mv[3], nmv = 0, twice = -1, t, i, j, mi, mani_any, write = 0, upgrade = 0, sw = 0, n = 0, have_t[3] = { 0, 0, 0 };
     int need, folder_exists, rc;
     if (!msg || !ops || !man_out || nsys < 0 || (nsys && !sys) || (ndisabled > 0 && !disabled) ||
         (moof_variant != INST_VAR_FULL && moof_variant != INST_VAR_LITE))
@@ -185,8 +201,10 @@ int inst_plan_install(const InstEntry *sys, int nsys, const InstEntry *disabled,
 
     for (i = 0; i < nsys; i++) {
         t = trio_idx(&sys[i]);
-        if (t >= 0 && !have_t[t]) { have_t[t] = 1; mv[nmv++] = i; }
+        if (t >= 0 && !have_t[t]) { have_t[t] = 1 + sys[i].where; mv[nmv++] = i; }
+        else if (t >= 0 && have_t[t] != 1 + sys[i].where) twice = i;
     }
+    if (twice >= 0) { setblock(blocker, sys[twice].name); *msg = INST_BLOCKED_TWICE; return 0; }
     mi = find(sys, nsys, INST_MOOF_NAME);
     if (mi >= 0) {
         if (moof_incomplete(&sys[mi])) write = 1;          /* a crash between rename and retype: redo */
@@ -243,14 +261,14 @@ int inst_plan_install(const InstEntry *sys, int nsys, const InstEntry *disabled,
         if (prev) {                           /* an earlier run was interrupted: keep its parked files listed */
             for (i = 0; i < prev->n; i++) {
                 j = find(disabled, ndisabled, prev->e[i].name);
-                if (j >= 0 && trio_idx(&disabled[j]) >= 0 && man_add(man_out, disabled[j].name) < 0)
+                if (j >= 0 && trio_idx(&disabled[j]) >= 0 && man_add(man_out, disabled[j].name, place_by_name(prev->e[i].folder)) < 0)
                     return INST_E_MANIFEST;
             }
         } else if (mani_any) {                /* manifest file unreadable: the set's files there are ours */
             for (i = 0; i < ndisabled; i++)
-                if (trio_idx(&disabled[i]) >= 0 && man_add(man_out, disabled[i].name) < 0) return INST_E_MANIFEST;
+                if (trio_idx(&disabled[i]) >= 0 && man_add(man_out, disabled[i].name, INST_IN_SYS) < 0) return INST_E_MANIFEST;
         }
-        for (i = 0; i < nmv; i++) if (man_add(man_out, sys[mv[i]].name) < 0) return INST_E_MANIFEST;
+        for (i = 0; i < nmv; i++) if (man_add(man_out, sys[mv[i]].name, sys[mv[i]].where) < 0) return INST_E_MANIFEST;
         if (!folder_exists) {
             rc = emit(ops, &n, INST_MKDIR, NULL, NULL, NULL, INST_SYSFOLDER, INST_DISABLED, NULL);
             if (rc < 0) return rc;
@@ -258,8 +276,7 @@ int inst_plan_install(const InstEntry *sys, int nsys, const InstEntry *disabled,
         rc = emit(ops, &n, INST_WRITE_MANIFEST, NULL, NULL, NULL, INST_SYSFOLDER, INST_DISABLED, INST_MANIFEST_NAME);
         if (rc < 0) return rc;
         for (i = 0; i < nmv; i++) {
-            rc = emit(ops, &n, INST_MOVE, INST_SYSFOLDER, sys[mv[i]].name, NULL,
-                      INST_SYSFOLDER, INST_DISABLED, sys[mv[i]].name);
+            rc = emit_move(ops, &n, sys[mv[i]].name, sys[mv[i]].where, 1);
             if (rc < 0) return rc;
         }
     }
@@ -275,7 +292,7 @@ int inst_plan_install(const InstEntry *sys, int nsys, const InstEntry *disabled,
 int inst_plan_remove(const InstEntry *sys, int nsys, const InstEntry *disabled, int ndisabled,
                      const InstManifest *man, InstOp *ops, int cap, InstMsg *msg, char *blocker) {
     int mi, mx = -1, mt = -1, tm, tm_bad, bad = -1, dbad = -1, mani_any, folder_exists, i, j, k, n = 0, nr = 0, need, rest, rc, pass;
-    int rs[INST_MAN_MAX];
+    int rs[INST_MAN_MAX], rw[INST_MAN_MAX];
     if (!msg || !ops || nsys < 0 || (nsys && !sys) || (ndisabled > 0 && !disabled)) return INST_E_ARG;
     if (blocker) blocker[0] = 0;
     folder_exists = ndisabled >= 0;
@@ -300,18 +317,19 @@ int inst_plan_remove(const InstEntry *sys, int nsys, const InstEntry *disabled, 
     if (mani_any) {
         if (man) {
             for (i = 0; i < man->n; i++)      /* never trust the manifest */
-                if (trio_by_name(man->e[i].name) < 0 || !ieq(man->e[i].folder, INST_SYSFOLDER))
+                if (trio_by_name(man->e[i].name) < 0 || place_by_name(man->e[i].folder) < 0)
                     return INST_E_MANIFEST;
             for (i = 0; i < man->n; i++) {
                 j = find(disabled, ndisabled, man->e[i].name);
                 if (j < 0 || trio_idx(&disabled[j]) < 0) continue;
                 for (k = 0; k < nr; k++) if (rs[k] == j) break;   /* duplicate manifest line */
                 if (k < nr) continue;
+                rw[nr] = place_by_name(man->e[i].folder);
                 rs[nr++] = j;
             }
         } else {
             for (i = 0; i < ndisabled && nr < INST_MAN_MAX; i++)
-                if (trio_idx(&disabled[i]) >= 0) rs[nr++] = i;
+                if (trio_idx(&disabled[i]) >= 0) { rw[nr] = INST_IN_SYS; rs[nr++] = i; }
         }
     }
     for (i = 0; i < nr; i++)
@@ -342,8 +360,7 @@ int inst_plan_remove(const InstEntry *sys, int nsys, const InstEntry *disabled, 
     for (pass = 0; pass < 2; pass++)
         for (i = 0; i < nr; i++) {
             if ((trio_idx(&disabled[rs[i]]) == 0) != (pass == 1)) continue;
-            rc = emit(ops, &n, INST_MOVE, INST_SYSFOLDER, INST_DISABLED, disabled[rs[i]].name,
-                      INST_SYSFOLDER, disabled[rs[i]].name, NULL);
+            rc = emit_move(ops, &n, disabled[rs[i]].name, rw[i], 0);
             if (rc < 0) return rc;
         }
     if (mt >= 0) {

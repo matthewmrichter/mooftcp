@@ -3,12 +3,14 @@
  * The executor turns the planner's op list (inst_plan.h, the contract this file implements) into
  * file system calls. Everything that is not a Toolbox call lives here and is host-tested against a
  * fake file system (tests/test_inst_exec.c); mac/installer/inst_exec_mac.c is the real InstFs
- * table (HFS parameter-block calls only: System 6.0.8 has no FSSpec, FindFolder or FSp* calls).
+ * table (HFS parameter-block calls, which System 6.0.8 has; FindFolder on System 7 only).
  *
  * Folders are HFS directory IDs (long) on one volume chosen by the table. `sysdir` is the blessed
  * System Folder; the planner's path component "System Folder" always means sysdir, whatever the
  * folder is called on disk. "MacTCP (Disabled)" is looked up by name inside sysdir when an op
- * needs it (MKDIR may just have made it).
+ * needs it (MKDIR may just have made it). `cpdir` and `prefdir` are System 7's Control Panels and
+ * Preferences, where MacTCP keeps two of its files; a folder the manifest names that this system lacks
+ * (0) is replaced by the System Folder when the manifest is read.
  *
  * Errors are Mac OSErr values (negative), the same numbers in the fake: the table returns 0 or an
  * OSErr. Every table call is complete when it returns (write/read open, transfer and close the
@@ -22,7 +24,7 @@
  *    check right before its call (guard() in inst_exec.c): the object must be ":System Folder:MoofTCP"
  *    (cdev/ztcp or MTMP/mtin), ":System Folder:MoofTCP.tmp" (our temp types), the manifest or its temp
  *    inside 'MacTCP (Disabled)', that folder itself (mkdir/rmdir), or a MacTCP set file by name AND
- *    type/creator, which may only be catalog-moved between the two folders to an absent name. A wrong
+ *    type/creator, which may only be catalog-moved between those folders to an absent name. A wrong
  *    name or folder gives INST_X_REFUSED, a wrong existence or type INST_X_CHANGED (a stale snapshot);
  *    either way nothing is touched and the run stops.
  *  - ops run in the planner's order and the first failure stops the run (no rollback: the planner's
@@ -51,6 +53,7 @@ typedef struct {
 typedef struct InstFs {
     void *ctx;
     long sysdir;              /* directory ID of the blessed System Folder */
+    long cpdir, prefdir;      /* Control Panels and Preferences; 0 = none (System 6) */
     /* entry `index` (1-based) of folder `dir`; INST_OS_FNF after the last one. Fills name (NUL-
      * terminated), type, creator, locked, is_dir; vers = 0. */
     int (*list)(void *ctx, long dir, int index, InstEntry *e);
@@ -78,6 +81,7 @@ typedef struct {
     const uint8_t *data; long dlen;     /* data fork (the release has none: dlen 0) */
     uint32_t type, creator;             /* cdev / ztcp */
     uint16_t flags;                     /* Finder flags as shipped (hasBundle 0x2000) */
+    const uint8_t *dnr; long dnrlen;    /* resource fork of "MoofTCP DNR" (resource MTDN 128) */
 } InstPayload;
 
 /* Executor status (InstResult.status) */
@@ -111,6 +115,7 @@ typedef struct {
     int step;                /* INST_W_* for a failed write op */
     int oserr;
     int moves;               /* MOVE ops in the plan (MacTCP files parked / restored) */
+    int sys7;                /* the system has a Control Panels folder */
     int prefs;               /* "MoofTCP Prefs" is in the System Folder */
     int man_retried;         /* Remove: the manifest was refused and the plan was made with man = NULL */
     long mutations;          /* file system changes attempted (create, setinfo, write, delete, rename, move, mkdir) */
