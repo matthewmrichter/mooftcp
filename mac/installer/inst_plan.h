@@ -185,7 +185,9 @@ typedef enum {
     INST_SWITCHED,                /* install: the same version of the OTHER variant was replaced (after UPGRADED,
                                    * before PARKED in precedence) */
     INST_BLOCKED_TWICE,           /* install: the same MacTCP file is in two folders (System 7): 0 ops */
-    INST_ADDED_DNR                /* install: MoofTCP was current, only "MoofTCP DNR" was missing (System 7) */
+    INST_ADDED_DNR,               /* install: MoofTCP was current, only "MoofTCP DNR" was missing (System 7) */
+    INST_BLOCKED_CPANELS          /* install, remove: "MoofTCP" or "MoofTCP DNR" is in Control Panels (set by the
+                                   * executor, inst_exec.c): 0 ops */
 } InstMsg;
 /* COLLISION, install: a trio name already exists inside 'MacTCP (Disabled)' (it could be anything;
  * with the file also in the System Folder it is not ours), 'MacTCP (Disabled)' needed but a plain

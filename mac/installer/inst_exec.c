@@ -170,6 +170,9 @@ static const char *const sys_names[] = { "MacTCP", "MacTCP DNR", "MacTCP Prep", 
 static const char *const dis_names[] = { "MacTCP", "MacTCP DNR", "MacTCP Prep", INST_MANIFEST_NAME,
                                          INST_MANIFEST_TMP, NULL };
 static const char *const trio_names[] = { "MacTCP", "MacTCP DNR", "MacTCP Prep", NULL };
+/* Control Panels: the MacTCP set, and our own two files, which work only in the System Folder itself (System 7's
+ * Finder puts a control panel dropped on the System Folder icon into Control Panels). */
+static const char *const cp_names[] = { "MacTCP", "MacTCP DNR", "MacTCP Prep", INST_MOOF_NAME, INST_DNR_NAME, NULL };
 
 /* The directory ID of a manifest or path folder other than the System Folder and the Disabled folder;
  * 0 = unknown, or this system has none. */
@@ -215,6 +218,7 @@ typedef struct {
     long disdir;
     InstManifest man;
     int man_ok;               /* 1 = a manifest (X, else X.tmp) decoded into man */
+    char misplaced[32];       /* "MoofTCP" or "MoofTCP DNR" found in Control Panels (any type), else "" */
 } Snap;
 
 static int read_manifest(const InstFs *fs, long dir, const char *name, InstManifest *m) {
@@ -226,14 +230,34 @@ static int read_manifest(const InstFs *fs, long dir, const char *name, InstManif
     return inst_manifest_decode((const char *)buf, (size_t)got, m) >= 0;
 }
 
-/* adds the MacTCP files of a System 7 folder to the System Folder's entries */
+/* adds the MacTCP files of a System 7 folder to the System Folder's entries; in Control Panels, notes our
+ * own files instead of adding them (the planner must never take one for the System Folder's) */
 static int snap_place(const InstFs *fs, long dir, int where, Snap *s) {
+    static InstEntry e[SNAP_CAP];              /* one run at a time, as read_manifest's buffer */
     int rc, i;
     if (dir == 0 || dir == fs->sysdir) return 0;
-    rc = snap_dir(fs, dir, trio_names, 0, s->sys + s->nsys, SNAP_CAP - s->nsys);
+    rc = snap_dir(fs, dir, where == INST_IN_CPANELS ? cp_names : trio_names, 0, e, SNAP_CAP);
     if (rc < 0) return rc;
-    for (i = 0; i < rc; i++) s->sys[s->nsys++].where = (uint8_t)where;
+    for (i = 0; i < rc; i++) {
+        if (!listed(trio_names, e[i].name)) {
+            if (!s->misplaced[0]) copyname(s->misplaced, e[i].name);
+            continue;
+        }
+        if (s->nsys >= SNAP_CAP) return INST_OS_IO;
+        s->sys[s->nsys] = e[i];
+        s->sys[s->nsys++].where = (uint8_t)where;
+    }
     return 0;
+}
+
+/* MoofTCP or "MoofTCP DNR" in Control Panels: Install and Remove both stop (0 ops) and say where it is. A
+ * MoofTCP there still loads (System 7 runs every control panel's INIT), so Remove must not say it is gone,
+ * nor Install add a second one. */
+static int misplaced(const Snap *s, InstResult *r) {
+    if (!s->misplaced[0]) return 0;
+    strcpy(r->blocker, s->misplaced);
+    r->msg = INST_BLOCKED_CPANELS;
+    return 1;
 }
 
 static int take_snapshot(const InstFs *fs, Snap *s, InstResult *res) {
@@ -646,6 +670,7 @@ int inst_do_install(const InstFs *fs, const InstPayload *pl, long stop_after, In
     res->vers = v;
     if (take_snapshot(fs, &s, res) < 0) return res->status = INST_X_SNAPSHOT;
     if (res->sys7 && (!pl->dnr || pl->dnrlen <= 0)) return res->status = INST_X_PAYLOAD;
+    if (misplaced(&s, res)) return res->status = INST_X_OK;
     n = inst_plan_install(s.sys, s.nsys, s.dis, s.ndis, v, pv.variant, s.man_ok ? &s.man : NULL, ops, INST_OPS_MAX - 1,
                           &res->msg, res->blocker, &man);
     res->plan_rc = n;
@@ -663,6 +688,7 @@ int inst_do_query(const InstFs *fs, InstResult *res) {
     static Snap s;
     res_init(res, 0);
     if (take_snapshot(fs, &s, res) < 0) return res->status = INST_X_SNAPSHOT;
+    (void)misplaced(&s, res);                       /* the window says so before a button is clicked */
     return res->status = INST_X_OK;
 }
 
@@ -673,6 +699,7 @@ int inst_do_remove(const InstFs *fs, long stop_after, InstResult *res) {
     int n = INST_E_MANIFEST;
     res_init(res, 1);
     if (take_snapshot(fs, &s, res) < 0) return res->status = INST_X_SNAPSHOT;
+    if (misplaced(&s, res)) return res->status = INST_X_OK;
     if (s.man_ok)
         n = inst_plan_remove(s.sys, s.nsys, s.dis, s.ndis, &s.man, ops, INST_OPS_MAX - 1, &res->msg, res->blocker);
     if (n == INST_E_MANIFEST) {                     /* absent, unreadable or refused: plan without it */
@@ -719,6 +746,10 @@ void inst_query_message(const InstResult *r, char *buf, int cap) {
     buf[0] = 0;
     if (r->status != INST_X_OK) {
         put(&t, "The System Folder could not be read (error "); putn(&t, r->oserr); put(&t, ").");
+    } else if (r->msg == INST_BLOCKED_CPANELS) {
+        put(&t, "There is a "); putq(&t, r->blocker);
+        put(&t, " in the Control Panels folder. It belongs in the System Folder itself: drag it into the open System "
+                "Folder window.");
     } else if (r->had == 1) {
         put(&t, "Installed now: "); put(&t, vname(r->old_variant));
         if (r->old_vstr[0]) { put(&t, " "); put(&t, r->old_vstr); }
@@ -824,6 +855,11 @@ int inst_message(const InstResult *r, const char *vers, char *buf, int cap) {
             put(&t, "A file named "); putq(&t, r->blocker);
             put(&t, " is already in the folder MacTCP (Disabled). Remove or rename it, then run the installer again. Nothing was changed.");
         }
+        return 0;
+    case INST_BLOCKED_CPANELS:
+        put(&t, "There is a "); putq(&t, r->blocker);
+        put(&t, " in the Control Panels folder. It belongs in the System Folder itself: drag it into the open System "
+                "Folder window (to the Trash if one is there already), then run the installer again. Nothing was changed.");
         return 0;
     case INST_BLOCKED_TWICE:
         put(&t, "There are two files named "); putq(&t, r->blocker);
