@@ -158,7 +158,8 @@ uint32_t inst_fork_vers(const uint8_t *fork, long len);
  * strings still gives its packed version, variant FULL and an empty string. */
 uint32_t inst_fork_vinfo(const uint8_t *fork, long len, InstVers *v);
 
-/* Snapshot only (no change, no plan): fills res->had / old_* / prefs. 0, or INST_X_SNAPSHOT. */
+/* Snapshot only (no change, no plan): fills res->had / old_* / prefs, and msg = INST_BLOCKED_CPANELS (with blocker)
+ * when Install and Remove would stop for a file in Control Panels. 0, or INST_X_SNAPSHOT. */
 int inst_do_query(const InstFs *fs, InstResult *res);
 /* The line for the window after inst_do_query ("Installed now: MoofTCP Lite 1.0rc3." ...), <= cap-1. */
 void inst_query_message(const InstResult *r, char *buf, int cap);

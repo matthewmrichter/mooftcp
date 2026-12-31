@@ -533,6 +533,56 @@ static void sys7_dnr(void) {
     T_EQ(run_install(&F, 0), INST_X_PAYLOAD); T_EQ(F.mut, 0);
 }
 
+/* System 7: MoofTCP (or "MoofTCP DNR") in Control Panels, where the Finder puts a control panel dropped on the
+ * System Folder icon. It still loads there, so Remove must not report it gone and Install must not add a
+ * second MoofTCP: both stop, change nothing and say where it is. */
+static void sys7_moof_in_cpanels(void) {
+    static const struct { const char *name; uint32_t type, cr; int is_dir; } odd[] = {
+        { "MoofTCP", CDEV, ZTCP, 0 },                                   /* moved there */
+        { "mooftcp", CDEV, ZTCP, 0 },                                   /* folded name */
+        { "MoofTCP", INST_FCC('c', 'd', 'e', 'v'), INST_FCC('?', '?', '?', '?'), 0 },   /* retyped */
+        { "MoofTCP", MTMP, MTIN, 0 },                                   /* incomplete */
+        { "MoofTCP", 0, 0, 1 },                                         /* a folder */
+        { INST_DNR_NAME, CDEV, MTCP, 0 } };
+    Fake I;
+    long cp;
+    int i, k;
+    payload_init(); base(&F0); trio3(&F0); sys7(&F0); F = F0;
+    T_EQ(run_install(&F, 0), INST_X_OK); T_EQ(R.msg, INST_INSTALLED_PARKED_MACTCP);
+    I = F;                                                              /* installed */
+    cp = sub_id(&I, INST_CPANELS);
+    /* the installed file moved into Control Panels */
+    for (k = 0; k < 2; k++) {
+        const char *nm = k ? INST_DNR_NAME : "MoofTCP";
+        F = I; F.n[fk_find(&F, SYSD, nm)].parent = cp; G = F; F.mut = 0;
+        T_EQ(run_remove(&F, 0), INST_X_OK); T_EQ(R.msg, INST_BLOCKED_CPANELS); T_EQ(R.nops, 0); T_EQ(F.mut, 0);
+        T_CHECK(same(&G, &F, 0)); T_CHECK(!strcmp(R.blocker, nm));
+        T_EQ(mesg(), 0);
+        T_CHECK(strstr(msg, "in the Control Panels folder") != NULL && strstr(msg, nm) != NULL &&
+                strstr(msg, "Nothing was changed.") != NULL);
+        T_EQ(run_install(&F, 0), INST_X_OK); T_EQ(R.msg, INST_BLOCKED_CPANELS); T_EQ(F.mut, 0);
+        T_CHECK(same(&G, &F, 0)); T_EQ(providers(&F), 1);
+        { InstFs fs = mkfs(&F); T_EQ(inst_do_query(&fs, &R), INST_X_OK); }   /* the window's first line */
+        T_EQ(R.msg, INST_BLOCKED_CPANELS); inst_query_message(&R, msg, sizeof msg);
+        T_CHECK(strstr(msg, "in the Control Panels folder") != NULL && strstr(msg, nm) != NULL && strlen(msg) < 256);
+        F.n[fk_find(&F, cp, nm)].parent = SYSD;                         /* put back as the message says */
+        T_EQ(run_remove(&F, 0), INST_X_OK); T_EQ(R.msg, INST_REMOVED_RESTORED); T_CHECK(same(&F0, &F, 0));
+    }
+    /* a second copy there, or something of that name; on a fresh system and on an installed one */
+    for (k = 0; k < (int)(sizeof odd / sizeof odd[0]); k++)
+        for (i = 0; i < 2; i++) {
+            F = i ? I : F0;
+            addn(&F, cp, odd[k].name, odd[k].type, odd[k].cr, odd[k].is_dir);
+            G = F; F.mut = 0;
+            T_EQ(run_install(&F, 0), INST_X_OK); T_EQ(R.msg, INST_BLOCKED_CPANELS); T_EQ(F.mut, 0); T_CHECK(same(&G, &F, 0));
+            T_EQ(run_remove(&F, 0), INST_X_OK); T_EQ(R.msg, INST_BLOCKED_CPANELS); T_EQ(F.mut, 0); T_CHECK(same(&G, &F, 0));
+        }
+    /* other files there are no reason to stop; nor is MoofTCP in Preferences (nothing loads from there) */
+    F = F0; addn(&F, cp, "MoofTCP Prefs", TEXT, TEXT, 0); addn(&F, cp, "MoofTCPx", CDEV, ZTCP, 0);
+    addn(&F, sub_id(&F, INST_PREFSDIR), "MoofTCP", CDEV, ZTCP, 0);
+    T_EQ(run_install(&F, 0), INST_X_OK); T_EQ(R.msg, INST_INSTALLED_PARKED_MACTCP); T_CHECK(moof_complete(&F));
+}
+
 /* From state `p` (orig = o): Remove restores o; Install completes, then Remove restores o. */
 static Fake E;
 static void recover(const Fake *o0, const Fake *p, const char *tag, long k) {
@@ -988,13 +1038,13 @@ static void promote_manifest_tmp(void) {
 static void message_lengths(void) {
     static const InstMsg msgs[] = { INST_ALREADY_INSTALLED, INST_NOTHING_TO_REMOVE, INST_INSTALLED_PARKED_MACTCP,
         INST_INSTALLED_NO_MACTCP, INST_UPGRADED, INST_REMOVED_RESTORED, INST_REMOVED_NO_MACTCP, INST_BLOCKED_LOCKED,
-        INST_BLOCKED_COLLISION, INST_SWITCHED, INST_BLOCKED_TWICE, INST_ADDED_DNR };
+        INST_BLOCKED_COLLISION, INST_SWITCHED, INST_BLOCKED_TWICE, INST_ADDED_DNR, INST_BLOCKED_CPANELS };
     static const int errs[] = { INST_OS_FBSY, INST_OS_FLCKD, INST_OS_DSKFUL, INST_OS_VLCKD, INST_OS_FNF, -32768, 0 };
     static char big[1024];
     char small[16];
     int s, m, e, k, rem, var, longest = 0;
     for (s = INST_X_OK; s <= INST_X_REFUSED; s++)
-        for (m = 0; m < 12; m++)
+        for (m = 0; m < 13; m++)
             for (e = 0; e < 7; e++)
                 for (k = 0; k < 10; k++)
                     for (rem = 0; rem < 2; rem++)
@@ -1135,4 +1185,4 @@ T_MAIN(install_remove_identical, absent_trio, twice, fail_every_install_change, 
        stop_after_every_count, open_file_47, locked_paths, retry_with_null, upgrade_and_versions,
        stale_snapshot_changed, collision_messages, prechecks, fork_vers_parser, big_folders,
        promote_manifest_tmp, message_lengths, hostile_ops_refused, vers_big_map, variant_install_switch,
-       switch_fail_every_change, sys7_install_remove, sys7_dnr)
+       switch_fail_every_change, sys7_install_remove, sys7_dnr, sys7_moof_in_cpanels)

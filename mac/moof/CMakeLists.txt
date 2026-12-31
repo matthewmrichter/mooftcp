@@ -6,7 +6,7 @@
 #   MoofCdev.flt  resource cdev -4064, the control panel (mac/cdev)
 #   MoofDnr.flt   resource dnrp 0, the resolver (mac/dnr)
 # `scripts/build-mac.sh MoofTCP` builds build-mac/moof/MoofTCP.bin (MacBinary, cdev/ztcp, Finder flags
-# 0x2000 hasBundle) and, for tests only, build-mac/moof/MacTCP DNR.bin (not shipped: Plan 3 ruling P1).
+# 0x2000 hasBundle) and build-mac/moof/MacTCP DNR.bin, the resolver alone ("MoofTCP DNR" on System 7).
 add_executable(MoofInit ${CMAKE_CURRENT_SOURCE_DIR}/../init/mt_init.c)
 set_target_properties(MoofInit PROPERTIES OUTPUT_NAME MoofInit.flt)
 target_include_directories(MoofInit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
@@ -28,9 +28,10 @@ add_custom_command(
     COMMAND python3 -I ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/mbflags.py MoofTCP.bin 0x2000
     DEPENDS MoofInit MoofDrvr MoofDnr MoofCdev moof.r dnrp.r ${MT_VERSION_R}
             ${CMAKE_CURRENT_SOURCE_DIR}/../cdev/moofcdev.r ${CMAKE_CURRENT_SOURCE_DIR}/../cdev/icons.r)
-# "MacTCP DNR" (Task 11): the file apps find the resolver in, type cdev creator mtcp (the real file's).
-# Kept for tests (ApiProbe group D, the DNR search with each file alone); the release ships only
-# "MoofTCP", whose dnrp 0 apps find first (Task 8 resolver-alone run, docs/dev/APPS.md).
+# "MacTCP DNR" (Task 11): the resolver alone, type cdev creator mtcp (the real file's). On System 6 apps
+# find MoofTCP's own dnrp 0 first (Task 8 resolver-alone run, docs/dev/APPS.md). On System 7 they look for
+# MoofTCP only in Control Panels, so the installer embeds this file and writes it as "MoofTCP DNR"
+# (mac/installer/inst_exec.c, scripts/mkembed.py). Tests use it too (ApiProbe group D).
 add_custom_command(
     OUTPUT "MacTCP DNR.bin" "MacTCP DNR.dsk"
     COMMAND ${REZ} -I${REZ_INCLUDE_PATH} -I${CMAKE_CURRENT_SOURCE_DIR} -I${MT_VERSION_DIR}

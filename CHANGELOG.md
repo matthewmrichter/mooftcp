@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **System 7 (provisional).** The installer moves MacTCP out of Control Panels and MacTCP Prep out of Preferences,
+  and Remove puts each file back there. It adds "MoofTCP DNR" to the System Folder so programs can find the
+  resolver (without it, Fetch gave error -28). MoofDiag finds MoofTCP's version whatever the System Folder is
+  called. Contributed by Jonty Sewell (@jonty-comp), #5.
+
+### Fixed
+
+- "MoofTCP DNR" carries the release version instead of a development one, and the release checks look at it.
+- Install and Remove stop, changing nothing, when "MoofTCP" or "MoofTCP DNR" is in Control Panels (System 7's
+  Finder puts a control panel dropped on the System Folder there). Remove used to report MoofTCP removed while it
+  stayed active.
+
 ## 1.2 (2026-12-06)
 
 The first release since 1.0: faster, with name servers by domain and a netmask slider in the control panel.
