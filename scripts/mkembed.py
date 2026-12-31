@@ -9,7 +9,8 @@ For each file (id 128 = MoofTCP, the full build; id 129 = MoofTCP Lite) writes i
     MoofTCP-<id>.dfork  the data fork (resource 'MTCD' <id>, only when it is not empty; the release has none)
 and one Rez source embed.r: 'MTCP' / 'MTCD' <id> by $$read of the files above, and 'MTCI' <id> =
 type (4) + creator (4) + Finder flags (2) of the file, big-endian.
-The resource fork of "MacTCP DNR.bin" (the resolver alone) becomes 'MTDN' 128: "MoofTCP DNR" on System 7.
+The resource fork of "MacTCP DNR.bin" (the resolver alone) becomes 'MTDN' 128: "MoofTCP DNR" on System 7;
+its 'vers' 1 must have the MoofTCP files' short version and a long one starting "MoofTCP DNR".
 The installer writes the forks of the chosen one into the new file and sets type, creator and flags
 from MTCI (scripts/mbflags.py has set hasBundle 0x2000 in the .bin). The 'vers' 1 inside each
 resource fork is what the installer compares with an installed MoofTCP; its long string names the
@@ -83,6 +84,10 @@ def main():
     ftype, creator, _flags, dfork, rfork = split(sys.argv[4])
     if (ftype, creator, dfork) != (b"cdev", b"mtcp", b""):
         sys.exit("mkembed.py: %s is not the resolver file" % sys.argv[4])
+    short, long_ = vers1(rfork, sys.argv[4])
+    if short != shorts[0] or not long_.startswith("MoofTCP DNR"):
+        sys.exit("mkembed.py: %s has the version %r (%r); it needs %r and \"MoofTCP DNR ...\"" %
+                 (sys.argv[4], short, long_, shorts[0]))
     rpath = os.path.join(out, "DNR.rfork")
     open(rpath, "wb").write(rfork)
     lines.append("data 'MTDN' (128, \"MoofTCP DNR\") { $$read(\"%s\") };" % rpath)

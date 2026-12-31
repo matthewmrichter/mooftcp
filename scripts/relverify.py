@@ -24,7 +24,9 @@ The installer carries both MoofTCP files (docs/dev/RELEASE.md "Variants"): 'MTCP
 fork of build-mac/moof/MoofTCP.bin (the full build: vers 1 long string "MoofTCP <version> ...") and 'MTCP'
 129 that of build-mac-lite/moof/MoofTCP.bin ("MoofTCP Lite <version> ..."), byte for byte, with 'MTCI'
 cdev/ztcp + hasBundle; the short strings must be <version>. The DRVR 22 sizes of both are printed (the
-"no DHCP symbol in the Lite DRVR" check is release.sh's, with nm on the build trees).
+"no DHCP symbol in the Lite DRVR" check is release.sh's, with nm on the build trees). 'MTDN' 128 must be
+the resource fork of build-mac/moof/MacTCP DNR.bin ("MoofTCP DNR", the resolver Install writes on
+System 7) byte for byte, with dnrp 0 and vers 1 "<version>" / "MoofTCP DNR <version> ...".
 
 --self-test first requires the real artifacts to PASS, then corrupts a copy of each (a resource-fork
 byte in each format, plus the type code in the .dsk) and requires the verification of every copy to
@@ -49,6 +51,7 @@ VOLNAME = "MoofTCP"
 INST_NAME = "MoofTCP Installer"
 EMBEDDED = ((128, os.path.join(ROOT, "build-mac", "moof", "MoofTCP.bin"), False),
             (129, os.path.join(ROOT, "build-mac-lite", "moof", "MoofTCP.bin"), True))
+DNR_BIN = os.path.join(ROOT, "build-mac", "moof", "MacTCP DNR.bin")
 
 _spec = importlib.util.spec_from_file_location("resmap", os.path.join(ROOT, "scripts", "resmap.py"))
 resmap = importlib.util.module_from_spec(_spec)
@@ -131,6 +134,21 @@ def embedded_check(inst_blob, ver):
         if len(drvr) != 1:
             raise Fail("'MTCP' %d has no DRVR 22" % rid)
         out.append("MTCP %d = %s (%r, fork %d, DRVR 22 %d)" % (rid, os.path.relpath(ref, ROOT), long_, len(emb), drvr[0]))
+    emb = res.get(("MTDN", 128))
+    if emb is None:
+        raise Fail("no 'MTDN' 128 (MoofTCP DNR) in the installer")
+    if not os.path.isfile(DNR_BIN):
+        raise Fail("missing reference " + DNR_BIN)
+    if sha(emb) != sha(mb_rsrc(open(DNR_BIN, "rb").read(), DNR_BIN)):
+        raise Fail("'MTDN' 128 is not the resource fork of %s" % os.path.relpath(DNR_BIN, ROOT))
+    short, long_ = vers1(emb, "'MTDN' 128")
+    if short != ver:
+        raise Fail("'MTDN' 128 has version %r, release is %r" % (short, ver))
+    if not long_.startswith("MoofTCP DNR"):
+        raise Fail("'MTDN' 128 has the long version %r, want \"MoofTCP DNR ...\"" % long_)
+    if not [1 for t, i, _n, _s, _a, _d in resmap.resources(emb) if t == "dnrp" and i == 0]:
+        raise Fail("'MTDN' 128 has no dnrp 0")
+    out.append("MTDN 128 = %s (%r, fork %d)" % (os.path.relpath(DNR_BIN, ROOT), long_, len(emb)))
     return "; ".join(out)
 
 
