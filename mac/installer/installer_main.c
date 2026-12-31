@@ -49,6 +49,7 @@
 #include "inst_exec_mac.h"
 #include "inst_auto.h"
 #include "runid.h"
+#include "mt_version.h"         /* generated in the build tree by scripts/mkvers.py */
 
 #pragma GCC diagnostic ignored "-Warray-bounds"
 #define LM_BOOTDRIVE (*(volatile short *)0x210)
@@ -58,8 +59,8 @@
 #endif
 
 /* VERS_STR goes into the result messages ("MoofTCP Lite <VERS_STR> is installed."; the variant's name
- * comes from the executor). */
-#define VERS_STR "1.2"
+ * comes from the executor). It is the build's version (mt_version.h, scripts/mkvers.py). */
+#define VERS_STR MT_VERS_STR
 
 enum { DLG_MAIN = 128, AL_RESTART = 129, AL_NOTE = 130 };
 enum { IT_INSTALL = 1, IT_REMOVE, IT_QUIT, IT_MSG, IT_INTRO, IT_LITE, IT_NOTE };

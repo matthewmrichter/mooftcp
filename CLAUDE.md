@@ -50,7 +50,7 @@ is required for them. Steps 2-5 are only for the Snow emulator tests, which need
                                        # (host: cmake -S . -B build-tune -DMT_TUNE=ON; scripts/tune-run.sh <preset> checks it in Snow)
     scripts/gate-check.sh              # every Mac target compiled -m68000 -O2 -Wall -Wextra -Werror (all configurations)
     scripts/check-all.sh [--snow]      # host ctest (full and Lite) + gate-check; --snow adds the emulator checks below
-    scripts/release.sh [--force] <ver> # -> dist/MoofTCP-<ver>.{dsk,hqx,sit} (one installer with both builds); then
+    scripts/release.sh [--force] <ver> # -> dist/MoofTCP-<ver>.{dsk,hqx,sit} (one installer with both builds, built as MT_VERSION=<ver>); then
     scripts/release-verify.sh <ver>    # reads every format back and compares forks, flags and both embedded builds
     scripts/stage-hw.sh --release <ver> <session>   # dist/hw/<session>/: release files plus the diagnostic tools for a hardware session
 
@@ -136,7 +136,9 @@ goes through `mt_tcp_set_state`; widen before shifting; new modules follow the c
 - Installer: the planner (`inst_plan`) and executor (`inst_exec`) are portable and host-tested including failure injection at
   every file system change; the Mac table is `inst_exec_mac`. Both builds are embedded ('MTCP' 128 full, 129 Lite) and the
   checkbox picks which Install writes; switching variants needs no Remove.
-- Versions: `vers` resources use release stage (`scripts/relvers.py` checks the short string and variant).
+- Versions: no version number in the sources. `scripts/mkvers.py` (run by `build-mac.sh` and `gate-check.sh` on the host)
+  writes `<tree>/version/mt_version.{r,h}` from `MT_VERSION` (`release.sh <ver>` sets it), else a development version
+  after the last `v*` tag (`1.2.1d6 (f90d351)`); `scripts/relvers.py` checks the release's short string and variant.
 
 ## Tests
 

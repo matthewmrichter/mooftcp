@@ -7,6 +7,7 @@
 #include "Types.r"
 #include "Dialogs.r"
 #include "Processes.r"
+#include "mt_version.r"      /* generated in the build tree by scripts/mkvers.py (scripts/build-mac.sh) */
 
 /* The window. Mac coordinates {top, left, bottom, right}; on a 512 x 342 screen. The top stays at 50
  * (scripts/installer-test.sh tells the window from a crash by its title bar there). Static texts hold
@@ -31,7 +32,7 @@ resource 'DITL' (128) {
         {260, 374, 280, 464}, Button { enabled, "Quit" };
         {168, 16, 252, 464}, StaticText { disabled, "" };
         {8, 16, 72, 464}, StaticText { disabled,
-            "Install puts MoofTCP 1.2 into the System Folder. If MacTCP is there, its files are moved "
+            "Install puts MoofTCP " MT_VERS_STR " into the System Folder. If MacTCP is there, its files are moved "
             "into the folder \"MacTCP (Disabled)\" unchanged. Remove takes MoofTCP out and puts MacTCP "
             "back. MoofTCP needs an Ethernet driver (.ENET)." };
         {78, 14, 96, 300}, CheckBox { enabled, "Lite version (no DHCP)" };
@@ -82,24 +83,24 @@ resource 'DITL' (130) {
     }
 };
 
-/* The short version string is the release version (scripts/relvers.py checks it, and the two embedded
- * MoofTCP files' long strings: "MoofTCP 1.2 ..." in 128, "MoofTCP Lite 1.2 ..." in 129). */
+/* The version comes from the build (mt_version.r, scripts/mkvers.py); scripts/relvers.py checks that the
+ * short string is the release's, here and in the two embedded MoofTCP files (long strings "MoofTCP 1.3 ..."
+ * in 128, "MoofTCP Lite 1.3 ..." in 129). */
 resource 'vers' (1) {
-    0x01, 0x20, release, 0x00, verUS,
-    "1.2",
-    "MoofTCP Installer 1.2"
+    MT_VERS_BYTES, verUS,
+    MT_VERS_STR,
+    "MoofTCP Installer " MT_VERS_LONG
 };
 
 resource 'vers' (2) {
-    0x01, 0x20, release, 0x00, verUS,
-    "1.2",
-    "MoofTCP 1.2"
+    MT_VERS_BYTES, verUS,
+    MT_VERS_STR,
+    "MoofTCP " MT_VERS_LONG
 };
 
 /* The owner (signature) resource of creator 'mtin'. */
-data 'mtin' (0) {
-    $"15" "MoofTCP Installer 1.2"
-};
+type 'mtin' { pstring; };
+resource 'mtin' (0) { "MoofTCP Installer " MT_VERS_STR };
 
 resource 'BNDL' (128) {
     'mtin', 0,

@@ -26,6 +26,7 @@ for cfg in "lite:" "off:" "mark:-DMT_STACK_MARK=1" "paint:-DMT_STACK_MARK=1 -DMT
   dir="build-gate-$name"
   lite=OFF; [ "$name" != lite ] || lite=ON
   echo "== gate [$name]: all Mac targets, $FLAGS $extra (MT_NO_DHCP=$lite)"
+  python3 -I scripts/mkvers.py "$dir/version" >/dev/null || { echo "GATE FAIL [$name] (version)"; exit 1; }
   if ! scripts/r68 cmake -S mac -B "$dir" -DCMAKE_TOOLCHAIN_FILE="$R68_TOOLCHAIN" -DMT_NO_DHCP="$lite" \
       -DMT_LITE_MOOF_BIN=/src/build-gate-lite/moof/MoofTCP.bin \
       "-DCMAKE_C_FLAGS=$FLAGS $extra" -DCMAKE_ASM_FLAGS=-m68000 >"$log" 2>&1; then

@@ -16,6 +16,13 @@
 #include "Retro68.r"
 #include "Types.r"
 #include "Dialogs.r"
+#include "mt_version.r"      /* generated in the build tree by scripts/mkvers.py (scripts/build-mac.sh) */
+
+#ifdef MT_NO_DHCP
+#define MT_NAME "MoofTCP Lite"
+#else
+#define MT_NAME "MoofTCP"
+#endif
 
 type 'cdev' {
     RETRO68_CODE_TYPE
@@ -59,7 +66,7 @@ resource 'DITL' (-4064) {
         {176, 95, 192, 316}, StaticText { disabled, "" };
         {192, 95, 224, 316}, StaticText { disabled, "" };
         {0, 0, 0, 0}, StaticText { disabled, "" };
-        {232, 250, 248, 320}, StaticText { disabled, "v1.2" };
+        {232, 250, 248, 320}, StaticText { disabled, "v" MT_VERS_STR };
         {228, 170, 248, 235}, Button { enabled, "Save" };
         {155, 93, 173, 222}, CheckBox { enabled, "Diagnostic log" };
 #ifdef MT_NO_DHCP
@@ -171,33 +178,22 @@ resource 'BNDL' (-4064) {
 };
 
 /* The owner (signature) resource of creator 'ztcp': a version string, as is customary. */
-#ifdef MT_NO_DHCP
-data 'ztcp' (0) {
-    $"10" "MoofTCP Lite 1.2"
-};
-#else
-data 'ztcp' (0) {
-    $"0B" "MoofTCP 1.2"
-};
-#endif
+type 'ztcp' { pstring; };
+resource 'ztcp' (0) { MT_NAME " " MT_VERS_STR };
 
 #include "icons.r"
 
-/* Short string = the release version in both variants (scripts/relvers.py); the long strings name
- * the variant: "MoofTCP Lite 1.2 ..." in Lite (Get Info shows them). */
-#ifdef MT_NO_DHCP
-#define MT_NAME "MoofTCP Lite"
-#else
-#define MT_NAME "MoofTCP"
-#endif
+/* The version comes from the build (mt_version.r, scripts/mkvers.py: MT_VERSION, else a development
+ * version from git): the short string is the same in both variants (scripts/relvers.py checks it is the
+ * release's); the long strings name the variant: "MoofTCP Lite 1.3" in Lite (Get Info shows them). */
 resource 'vers' (1) {
-    0x01, 0x20, release, 0x00, verUS,
-    "1.2",
-    MT_NAME " 1.2"
+    MT_VERS_BYTES, verUS,
+    MT_VERS_STR,
+    MT_NAME " " MT_VERS_LONG
 };
 
 resource 'vers' (2) {
-    0x01, 0x20, release, 0x00, verUS,
-    "1.2",
-    MT_NAME " 1.2"
+    MT_VERS_BYTES, verUS,
+    MT_VERS_STR,
+    MT_NAME " " MT_VERS_LONG
 };
