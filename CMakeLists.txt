@@ -122,4 +122,6 @@ if(MT_PYTHON3)
   # the moofctl plugin (scripts/moofctl-plugins/mooftcp.py); exits 77 (ctest "Skipped") when moofagent's moofctl.py is not found
   add_test(NAME test_mooftcp_plugin COMMAND ${MT_PYTHON3} -I ${CMAKE_SOURCE_DIR}/tests/test_mooftcp_plugin.py)
   set_tests_properties(test_mooftcp_plugin PROPERTIES SKIP_RETURN_CODE 77)
+  # the Mac builds' version (scripts/mkvers.py): parsing, the packed 'vers' bytes, development versions from git
+  add_test(NAME test_mkvers_py COMMAND ${MT_PYTHON3} -I ${CMAKE_SOURCE_DIR}/tests/test_mkvers.py)
 endif()
