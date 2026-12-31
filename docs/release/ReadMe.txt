@@ -1,4 +1,4 @@
-MoofTCP 1.2
+MoofTCP 1.3
 ===========
 
 MoofTCP is a replacement for MacTCP. Programs that use MacTCP
@@ -7,65 +7,46 @@ file and does not need MacTCP's.
 
 It was developed in an emulator of a Mac Classic with 4 MB.
 MoofTCP 1.0 was tested on a real Mac Classic (System 6.0.8,
-4 MB, a BlueSCSI with DaynaPORT). The speed-ups in 1.2 were
-tested on the same Mac (as the release candidate 1.1rc1) with
-the MoofPort driver and with the DaynaPORT driver. The netmask
-slider and More DNS were tested in the emulator only. Other
-Macs and adapters were not tried. Please report problems.
+4 MB, a BlueSCSI with DaynaPORT), and the speed-ups of 1.2 on
+the same Mac with the MoofPort and DaynaPORT drivers. More DNS
+and the netmask slider (1.2) were tested in the emulator only.
+System 7 support (new in 1.3) is provisional: it was tested on
+a real SE/30 with System 7.1, and in the emulator with 7.1,
+7.1.1 and 7.5.3. Other Macs and adapters were not tried.
+Please report problems.
 
 Tested with MoofTCP 1.0 in the emulator: Flynn, Wikipedia
 Reader, MacTCP Watcher, NCSA Telnet, Fetch and TurboGopher
 (they connect and work). Eudora starts; its mail was not tried.
-For 1.2 the emulator tests were the Installer, MultiFinder with
+Later versions were tested with the Installer, MultiFinder with
 two programs, a MacTCP call-by-call comparison (ApiProbe), the
-memory check, the control panel and a name lookup through a
-More DNS server; the programs above were not tried again.
+memory check and the control panel; the programs above were
+not all tried again.
 
 
-NEW IN 1.2
+NEW IN 1.3
 
-More DNS: names in a domain you choose (a work or home network,
-say) can go to their own DNS server, with a fallback when a
-server does not answer. See MORE DNS below.
+System 7 (provisional). The Installer now works on System 7: it
+moves MacTCP out of the Control Panels folder and MacTCP Prep
+out of the Preferences folder, and Remove puts each one back
+where it was. It also adds a small file, "MoofTCP DNR", to the
+System Folder; programs on System 7 need it to look up names.
+See SYSTEM 7 below. System 7 support was contributed by Jonty
+Sewell.
 
-A slider under the subnet mask in the control panel sets the
-mask by its prefix length (/8 to /30); typing a mask still
-works.
+On System 6 MoofTCP itself is the same as in 1.2. Update from
+1.0, 1.1rc1 or 1.2 by running the 1.3 Installer and clicking
+Install; your settings stay. MoofTCP still uses less system
+memory than MacTCP.
 
-MoofTCP 1.2 is faster than 1.0. Measured on a real Mac Classic
-with a BlueSCSI v2 Wi-Fi (medians, timed on the PC) with the
-release candidate 1.1rc1, which has the same speed-ups as 1.2,
-and the MoofPort 1.1 driver, against 1.0's behaviour (the
-MoofTCP 1.0 engine, with MoofPort at 1.0's settings). The gains
-come from both together: MoofTCP's shorter path and MoofPort's
-"steadyack" timing, which MoofTCP switches on.
+1.2 added More DNS (name servers by domain, see MORE DNS
+below), the netmask slider and the speed-ups (measurements in
+the CHANGELOG on the project's web page).
 
-                          1.0           1.1rc1
-  Echo round trip         53.6 ms       41.4 ms
-  Terminal burst,         153.6 ms      124.6 ms
-    2,000 bytes
-  TCP receive, 1 MB       45.3 KB/s     55.6 KB/s
-
-Measured 2026-11-14, 10 pairs in one session, with the
-AppleShare server's Wi-Fi power saving off; these three were
-better in all 10 pairs. Not significant that day: TCP send
-with 4 sends queued (36.7 -> 41.0 KB/s), one-at-a-time sends
-(25.2 -> 23.9 KB/s) and AppleShare copies (too few pairs). The
-network was noisy that day, and the figures vary with the
-network.
-
-With the DaynaPORT driver the gain is small, because MoofTCP
-leaves that driver as it is: echo about 54.9 ms with 1.1rc1
-against 57.6 ms with 1.0 (an earlier session with different
-Wi-Fi settings, so not a clean comparison).
-
-MoofTCP 1.2 still uses less system memory than MacTCP. Update
-from 1.0 or 1.1rc1 by running the 1.2 Installer and clicking
-Install; your settings stay.
-
-To go back to 1.0: click Remove in the 1.2 Installer first,
-then Install in the 1.0 Installer, and restart. (The 1.0
-Installer does not replace a newer MoofTCP.) Your settings stay.
+To go back to 1.2 on System 6: click Remove in the 1.3
+Installer first, then Install in the 1.2 Installer, and
+restart. (The 1.2 Installer does not replace a newer MoofTCP.)
+Your settings stay. On System 7 use the 1.3 Installer.
 
 
 TWO VERSIONS: MOOFTCP AND MOOFTCP LITE
@@ -92,7 +73,8 @@ switch back, reinstall without the Lite option.
 
 WHAT YOU NEED
 
-  - A Mac with System 6.0.8 (the only version tested).
+  - A Mac with System 6.0.8 (the version tested most), or
+    System 7 (provisional: see SYSTEM 7 below).
   - An Ethernet adapter on the SCSI bus that uses the DaynaPORT
     driver or the MoofPort driver (a BlueSCSI v2 Wi-Fi, for
     example). It is the only adapter MoofTCP was tested with.
@@ -105,7 +87,8 @@ INSTALL
   1. Open "MoofTCP Installer", leave the box "Lite version (no
      DHCP)" off (or tick it for MoofTCP Lite), and click Install.
   2. Restart the Mac.
-  3. Open the Control Panel (Apple menu), then "MoofTCP". Fill in
+  3. Open the Control Panel (Apple menu), then "MoofTCP" (on
+     System 7: open "MoofTCP" in the System Folder). Fill in
      your IP address, subnet mask, router, DNS server and
      domain, and save. Restart again. (MoofTCP, not Lite: you can
      tick "Get the address by DHCP" instead of typing an address.
@@ -133,6 +116,24 @@ The Installer moves your MacTCP files into a folder called
 file in the System Folder. On System 7 it adds "MoofTCP DNR"
 there too: programs use it to look up names. Do not move
 either file into Control Panels.
+
+
+SYSTEM 7
+
+System 7 support is provisional: it has had far less testing
+than System 6. On System 7:
+
+  - MoofTCP stays in the System Folder itself. To set the
+    address, open "MoofTCP" there. Do not move it, or "MoofTCP
+    DNR", into Control Panels: the Installer then stops and asks
+    you to move it back. (A file dropped on the System Folder
+    icon goes into Control Panels; drop it into the open System
+    Folder window instead.)
+  - MacTCP Ping 2.0 says "Cannot Open Resolver": it looks for
+    the resolver only in Control Panels.
+  - Not tested yet: System 7.5 on a real Mac, System 7.0, 32-bit
+    addressing, virtual memory, and updating a MoofTCP 1.2 that
+    was installed on System 7 before 1.3.
 
 
 REMOVE
@@ -197,6 +198,7 @@ KNOWN LIMITS
   - No IPv6.
   - Tested only with the DaynaPORT and MoofPort Ethernet
     drivers.
+  - System 7 support is provisional (see SYSTEM 7).
   - MoofTCP's timer has a once-a-second backup that runs only
     while a program calls the system (SystemTask). A program
     that waits in a MacTCP call on a quiet network does not, so
