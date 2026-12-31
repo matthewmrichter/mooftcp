@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.3 (2026-12-31)
+
+Provisional System 7 support, contributed by Jonty Sewell. On System 6 MoofTCP itself is unchanged from 1.2.
 
 ### New
 
@@ -15,6 +17,11 @@
 - Install and Remove stop, changing nothing, when "MoofTCP" or "MoofTCP DNR" is in Control Panels (System 7's
   Finder puts a control panel dropped on the System Folder there). Remove used to report MoofTCP removed while it
   stayed active.
+
+### Development
+
+- No version number is written in the sources. Release builds take it from `scripts/release.sh <version>`
+  (`MT_VERSION`); other builds name themselves after the last release tag, e.g. "1.2.1d8 (aeb47f7)".
 
 ## 1.2 (2026-12-06)
 

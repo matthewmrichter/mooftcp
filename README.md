@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: System 6 / 68000](https://img.shields.io/badge/platform-System%206%20%2F%2068000-lightgrey.svg)
-![Version 1.2](https://img.shields.io/badge/version-1.2-brightgreen.svg)
+![Version 1.3](https://img.shields.io/badge/version-1.3-brightgreen.svg)
 
 MoofTCP is a drop-in replacement for Apple's MacTCP. Programs written for MacTCP run on it unchanged, but
 underneath it is a fresh TCP/IP stack written from scratch in portable C, with its own control panel, installer
@@ -50,7 +50,7 @@ BlueSCSI it is hungry for memory and awkward to set up. MoofTCP aims, in this or
 
 ## Quick start
 
-1. Download `MoofTCP-1.2.dsk`, `MoofTCP-1.2.hqx` or `MoofTCP-1.2.sit` from the
+1. Download `MoofTCP-1.3.dsk`, `MoofTCP-1.3.hqx` or `MoofTCP-1.3.sit` from the
    [Releases](../../releases) page and get it onto your Mac (a BlueSCSI shared folder works well).
 2. Open **MoofTCP Installer**, leave **Lite version (no DHCP)** unticked, and click **Install**.
 3. Restart the Mac.
@@ -145,7 +145,7 @@ automatically.
 ```sh
 scripts/build-mac.sh MoofTCP              # the MoofTCP file -> build-mac/moof/
 MT_LITE=1 scripts/build-mac.sh MoofTCP    # MoofTCP Lite -> build-mac-lite/
-scripts/release.sh --force 1.2            # one installer with both -> dist/MoofTCP-1.2.{dsk,hqx,sit}
+scripts/release.sh --force 1.3            # one installer with both -> dist/MoofTCP-1.3.{dsk,hqx,sit}
 ```
 
 `release.sh` also needs hfsutils, macutils, unar, gcc and Python 3.
