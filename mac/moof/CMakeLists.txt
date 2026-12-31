@@ -21,12 +21,12 @@ target_link_options(MoofDrvr PRIVATE -Wl,--mac-flat)
 add_custom_command(
     OUTPUT MoofTCP.bin MoofTCP.dsk
     COMMAND ${REZ} -I${REZ_INCLUDE_PATH} -I${CMAKE_CURRENT_SOURCE_DIR}
-            -I${CMAKE_CURRENT_SOURCE_DIR}/../cdev ${MT_REZ_DEFS}
+            -I${CMAKE_CURRENT_SOURCE_DIR}/../cdev -I${MT_VERSION_DIR} ${MT_REZ_DEFS}
             ${CMAKE_CURRENT_SOURCE_DIR}/moof.r
             -o MoofTCP.bin --cc MoofTCP.dsk
             -t cdev -c ztcp
     COMMAND python3 -I ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/mbflags.py MoofTCP.bin 0x2000
-    DEPENDS MoofInit MoofDrvr MoofDnr MoofCdev moof.r dnrp.r
+    DEPENDS MoofInit MoofDrvr MoofDnr MoofCdev moof.r dnrp.r ${MT_VERSION_R}
             ${CMAKE_CURRENT_SOURCE_DIR}/../cdev/moofcdev.r ${CMAKE_CURRENT_SOURCE_DIR}/../cdev/icons.r)
 # "MacTCP DNR" (Task 11): the resolver alone, type cdev creator mtcp (the real file's). On System 6 apps
 # find MoofTCP's own dnrp 0 first (Task 8 resolver-alone run, docs/dev/APPS.md). On System 7 they look for
@@ -34,10 +34,10 @@ add_custom_command(
 # (mac/installer/inst_exec.c, scripts/mkembed.py). Tests use it too (ApiProbe group D).
 add_custom_command(
     OUTPUT "MacTCP DNR.bin" "MacTCP DNR.dsk"
-    COMMAND ${REZ} -I${REZ_INCLUDE_PATH} -I${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND ${REZ} -I${REZ_INCLUDE_PATH} -I${CMAKE_CURRENT_SOURCE_DIR} -I${MT_VERSION_DIR}
             ${CMAKE_CURRENT_SOURCE_DIR}/dnrfile.r
             -o "MacTCP DNR.bin" --cc "MacTCP DNR.dsk"
             -t cdev -c mtcp
-    DEPENDS MoofDnr dnrfile.r dnrp.r)
+    DEPENDS MoofDnr dnrfile.r dnrp.r ${MT_VERSION_R})
 # Named *_APPL so scripts/build-mac.sh builds the MacBinary for `MoofTCP`.
 add_custom_target(MoofTCP_APPL ALL DEPENDS MoofTCP.bin "MacTCP DNR.bin")

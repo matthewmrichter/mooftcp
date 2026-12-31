@@ -13,7 +13,9 @@
 # also builds and embeds both MoofTCP files), checks that both trees are release builds of the right variant, makes
 # "Read Me" (docs/release/ReadMe.txt, CR line endings, TeachText ttro/ttxt), makes the three files,
 # then runs scripts/release-verify.sh (independent readers). --no-build reuses build-mac/ as it is
-# (still checks the release rules). Needs docker (Retro68 image), hfsutils, macutils, unar, gcc, python3.
+# (still checks the release rules; scripts/relvers.py fails if that tree was built with another version).
+# The version is not in the sources: <version> becomes MT_VERSION for the build (scripts/mkvers.py; it must be
+# MAJOR.MINOR[.BUG][d|a|b|rc N], what the 'vers' resource can hold). Needs docker (Retro68 image), hfsutils, macutils, unar, gcc, python3.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 die() { echo "release.sh: $*" >&2; exit 1; }
@@ -39,6 +41,8 @@ export MT_LITE=0
 BM=build-mac
 ver="$1"
 case "$ver" in ""|.*|*[!A-Za-z0-9._-]*) die "version must match [A-Za-z0-9._-] and not start with '.'";; esac
+python3 -I "$ROOT/scripts/mkvers.py" --check "$ver" || die "$ver cannot be a release version"
+export MT_VERSION="$ver"
 for t in docker hformat hmount hcopy hls humount binhex hexbin unar lsar gcc python3; do
   command -v "$t" >/dev/null || die "$t not installed (see docs/dev/RELEASE.md)"
 done

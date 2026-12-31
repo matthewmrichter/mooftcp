@@ -35,15 +35,15 @@ add_custom_command(
 set(INST_RSRC ${CMAKE_CURRENT_BINARY_DIR}/installer.r.rsrc.bin)
 add_custom_command(
     OUTPUT ${INST_RSRC}
-    COMMAND ${REZ} -I${REZ_INCLUDE_PATH} ${CMAKE_CURRENT_SOURCE_DIR}/installer.r -o ${INST_RSRC}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/installer.r)
+    COMMAND ${REZ} -I${REZ_INCLUDE_PATH} -I${MT_VERSION_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/installer.r -o ${INST_RSRC}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/installer.r ${MT_VERSION_R})
 
 # "MoofTCP Installer" (type APPL, creator mtin, hasBundle). `scripts/build-mac.sh MoofInstaller` builds
 # build-mac/installer/MoofTCP Installer.bin.
 add_application(MoofInstallerApp installer_main.c inst_exec_mac.c ../common/runid.c ../common/runid_parse.c ${INST_RSRC}
                 ${CMAKE_CURRENT_BINARY_DIR}/embed.rsrc.bin CREATOR "mtin")
 target_link_libraries(MoofInstallerApp mtinst68k)
-target_include_directories(MoofInstallerApp PRIVATE ../common)
+target_include_directories(MoofInstallerApp PRIVATE ../common ${MT_VERSION_DIR})
 target_compile_options(MoofInstallerApp PRIVATE $<$<COMPILE_LANGUAGE:C>:-std=c99 -O2 -Wall -Wextra -Werror>)
 add_dependencies(MoofInstallerApp_APPL MoofTCP_APPL)
 add_custom_command(
@@ -60,7 +60,7 @@ add_application(MoofInstallerDbgApp installer_main.c inst_exec_mac.c ../common/r
                 ${INST_RSRC}
                 ${CMAKE_CURRENT_BINARY_DIR}/embed.rsrc.bin CREATOR "mtin")
 target_link_libraries(MoofInstallerDbgApp mtinst68k)
-target_include_directories(MoofInstallerDbgApp PRIVATE ../common)
+target_include_directories(MoofInstallerDbgApp PRIVATE ../common ${MT_VERSION_DIR})
 target_compile_definitions(MoofInstallerDbgApp PRIVATE MT_INST_DEBUG=1)
 target_compile_options(MoofInstallerDbgApp PRIVATE $<$<COMPILE_LANGUAGE:C>:-std=c99 -O2 -Wall -Wextra -Werror>)
 add_dependencies(MoofInstallerDbgApp_APPL MoofInstallerApp_APPL)
